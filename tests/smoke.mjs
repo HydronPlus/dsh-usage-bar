@@ -102,9 +102,9 @@ console.log('host ok: POST -> 405')
 // 交接队列：命令登记 -> 路由取走 -> 再取为空
 const setFull = commands.find((c) => c.name === 'handoff')
 const setFile = commands.find((c) => c.name === 'handoff-file')
-assert.equal(setFull.handler({ agent: { id: 'sess-abc' } }).kind, 'success')
-assert.equal(setFile.handler({ agent: { id: 'sess-abc' } }).kind, 'success')
-assert.equal(setFull.handler({ agent: {} }).kind, 'error', '拿不到会话 id 应报错')
+assert.equal((await setFull.handler({ agent: { id: 'sess-abc' } })).kind, 'success')
+assert.equal((await setFile.handler({ agent: { id: 'sess-abc' } })).kind, 'success')
+assert.equal((await setFull.handler({ agent: {} })).kind, 'error', '拿不到会话 id 应报错')
 
 status = 0
 body = ''
@@ -330,6 +330,10 @@ const bootFull = helpers.buildBootstrapPrompt('/a/handoff.md', '/p', '/g/AGENTS.
 assert.ok(bootFull.includes('Create #2'), '引导清单应写明新会话标题')
 assert.ok(bootFull.includes('标准'), '引导清单应写明继承的工作模式')
 assert.ok(bootFull.includes('删除交接文件'), '引导清单应要求交接后删除交接文件')
+const write = helpers.buildWritePrompt('C:/tmp/h.md', 'danger-full-access', 'standard')
+assert.ok(write.includes('执行 handoff 时的权限：danger-full-access'), '交接词应写明执行时的权限')
+assert.ok(write.includes('工作模式：standard'), '交接词应写明工作模式')
+assert.ok(!write.includes('undefined'), '交接词不应出现 undefined')
 assert.equal(helpers.warnText(), 'dsh-usage-bar', '顶栏警告文案')
 assert.equal(helpers.backfillLabel(), '统计历史Tokens', '回填按钮文案')
 assert.equal(helpers.progressText(0.456), '46%', '回填进度应按百分比取整')

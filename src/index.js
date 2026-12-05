@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url'
 
 import { fetchBiliStats } from './lib/bili-stats.js'
 import { fetchAllLedgerSessions, fetchLedgerSession, ledgerLastError } from './lib/ledger-stats.js'
+import { setPlanTier } from './lib/plan-mode-client.js'
 import { fetchSessionContexts, findSessionFile } from './lib/session-context.js'
 import { scanSessionUsage } from './lib/usage-backfill.js'
 import { needsBackfill } from './lib/usage-migration.js'
@@ -34,8 +35,10 @@ const ROUTE_PATH = '/context-meter/stats'
 /** 全局 AGENTS 的真实路径，交给浏览器端拼交接引导词，避免在 client 里写死用户名。 */
 const GLOBAL_AGENTS_FILE = join(homedir(), '.dsh', 'AGENTS.md')
 const HANDOFF_PATH = '/context-meter/handoff'
-/** 交接：给新对话设置计划模式与权限（/handoff 自动化流程的一部分）。 */
-const HANDOFF_TARGET_PATH = '/context-meter/handoff-target'
+/** 交接：计划档位 / 权限预设 / 交接文件解析，都是 /handoff 自动化流程的一部分。 */
+const HANDOFF_PLAN_PATH = '/context-meter/handoff-plan'
+const HANDOFF_PERMISSION_PATH = '/context-meter/handoff-permission'
+const HANDOFF_DOC_PATH = '/context-meter/handoff-doc'
 /** 左侧栏着色用：批量返回多个会话的上下文占用率。 */
 const CONTEXTS_PATH = '/context-meter/contexts'
 /** 旧对话历史回填：POST 建任务，GET 查进度。 */
@@ -227,65 +230,79 @@ function backfillErrorText(code) {
   return '回填失败：' + (code || '未知错误')
 }
 
-/** 中文预设名 → 内部预设名；找不到就返回空串，调用方降级不阻塞。 */
-function matchPermissionPreset(catalog, keyword) {
-  const list = catalog && Array.isArray(catalog.options) ? catalog.options : []
-  for (const item of list) {
-    if (!item || typeof item !== 'object') continue
-    const label = String(item.label || item.title || item.name || item.value || '')
-    if (label.indexOf(keyword) >= 0) return String(item.name || item.value || item.id || item.key || '')
+/** 按 id 取会话对象；服务缺失时返回 null。 */
+function sessionById(ctx, sessionId) {
+  try {
+    const sessions = ctx.get('sessions')
+    if (sessions && typeof sessions.get === 'function') return sessions.get(sessionId) || null
+  } catch {
+    // sessions 不可用时降级
   }
-  return ''
+  return null
+}
+
+/** 读当前权限预设名；读不到返回空串，调用方自己降级。 */
+function currentPermissionPreset(ctx, session) {
+  if (!session) return ''
+  try {
+    return String(ctx.get('permissionPresets').current(session) || '')
+  } catch {
+    return ''
+  }
+}
+
+/** 设置权限预设；失败返回原因，不抛错（交接不能被权限设置卡死）。 */
+function applyPermissionPreset(ctx, sessionId, preset) {
+  const session = sessionById(ctx, sessionId)
+  if (!session) return { ok: false, reason: 'session 未就绪' }
+  try {
+    ctx.get('permissionPresets').set(session, preset)
+    return { ok: true, preset }
+  } catch (err) {
+    return { ok: false, reason: String((err && err.message) || err) }
+  }
+}
+
+/** 把交接流程的每一步写进 debug.log，方便事后复盘。 */
+function logHandoff(step, detail) {
+  try {
+    appendFileSync(
+      DEBUG_FILE,
+      '[' + new Date().toISOString() + '] handoff ' + step + ' ' + JSON.stringify(detail) + '\n',
+    )
+  } catch {
+    // 写日志失败不影响主流程
+  }
 }
 
 /**
- * 给新对话套初始目标：计划关闭 + 权限预设。
- * phase=initial 用「完全权限」，phase=after-first 收紧到「工作区内」。
- * 任何一步失败都只记录原因，不抛错（交接本身不能被权限设置卡死）。
+ * 命令 handler：登记交接请求，并立刻把旧对话摆到「计划关闭 + 完全权限」。
+ * 真正的写文件 / 新建对话 / 改名由浏览器端执行（只有客户端能调这些服务）。
+ * commands 服务会 await handler 的返回值，所以计划档位能在这里先写盘再返回。
  */
-function applyHandoffTarget(ctx, agent, sessionId, phase) {
-  const result = { ok: true, phase, planMode: '', permission: '', applied: false }
-  const agentRef = agent || { id: sessionId }
-  try {
-    result.planMode = String(ctx.get('planMode').set(agentRef, false) || '')
-  } catch (err) {
-    result.planMode = 'error:' + String((err && err.message) || err)
-  }
-  try {
-    const presets = ctx.get('permissionPresets')
-    const catalog = presets.catalog()
-    const session = ctx.get('sessions').get(sessionId)
-    if (!session) {
-      result.permission = 'missing-session'
-    } else {
-      const want = phase === 'initial' ? '完全权限' : '工作区内'
-      const name = matchPermissionPreset(catalog, want)
-      if (!name) {
-        result.permission = 'no-preset:' + want
-      } else {
-        presets.set(session, name)
-        result.permission = name
-        result.applied = true
-      }
-    }
-  } catch (err) {
-    result.permission = 'error:' + String((err && err.message) || err)
-  }
-  return result
-}
-
-/**
- * 命令 handler：只登记请求并立刻返回。
- * 真正的「让模型写文件 / 新建对话 / 改名」由浏览器端完成，
- * 因为新建会话与改标题只有客户端服务能调。
- */
-function enqueueHandoff(invocation, kind) {
+async function enqueueHandoff(ctx, invocation, kind) {
   const sessionId = String(invocation?.agent?.id || '')
   if (!sessionId) {
     return { kind: 'error', text: '拿不到当前会话 id，无法登记交接请求。' }
   }
+  // 1) 先读执行 handoff 时的权限：交接词要写这个值，收尾也要还原它。
+  const origPreset = currentPermissionPreset(ctx, sessionById(ctx, sessionId))
+  // 2) /handoff 才动计划与权限；/handoff-file 只写文件，不改对话状态。
+  let plan = { ok: false, reason: 'skipped' }
+  let permission = { ok: false, reason: 'skipped' }
+  if (kind === 'full') {
+    plan = await setPlanTier(ctx, sessionId, 'off')
+    permission = applyPermissionPreset(ctx, sessionId, 'danger-full-access')
+    logHandoff('prepare', { sessionId, origPreset, plan, permission })
+  }
   const queue = pendingHandoffs.get(sessionId) || []
-  queue.push({ kind, at: Date.now() })
+  queue.push({
+    kind,
+    at: Date.now(),
+    origPreset,
+    planOff: plan.ok,
+    permission: permission.ok ? 'danger-full-access' : String(permission.reason || ''),
+  })
   pendingHandoffs.set(sessionId, queue)
 
   // 交接之后原对话就「交出去了」，顺手标记为停用，方便在侧栏一眼认出来。
@@ -301,7 +318,7 @@ function enqueueHandoff(invocation, kind) {
     kind: 'success',
     text:
       kind === 'full'
-        ? '已登记：生成交接文件 → 新建「原名 #N」对话 → 在新对话里读取 AGENTS 与交接文件。交接文件的完整路径会在写完后给出。'
+        ? '已登记：计划模式已关闭、权限已切到完全权限。接下来生成交接文件 → 新建「原名 #N」对话 → 在新对话里读取交接文件。'
         : '已登记：生成本次对话的工作交接文件。写完后会给出完整路径。',
   }
 }
@@ -376,7 +393,7 @@ export function apply(ctx) {
         cmdCtx.commands.register({
           name: 'handoff',
           description: '交接并新开对话：生成交接文件，新建「原名 #N」对话并在其中读取交接文件',
-          handler: (invocation) => enqueueHandoff(invocation, 'full'),
+          handler: (invocation) => enqueueHandoff(cmdCtx, invocation, 'full'),
         }),
       'context-meter: handoff command',
     )
@@ -385,7 +402,7 @@ export function apply(ctx) {
         cmdCtx.commands.register({
           name: 'handoff-file',
           description: '只生成交接文件（不改动对话）',
-          handler: (invocation) => enqueueHandoff(invocation, 'file'),
+          handler: (invocation) => enqueueHandoff(cmdCtx, invocation, 'file'),
         }),
       'context-meter: handoff-file command',
     )
@@ -586,50 +603,103 @@ export function apply(ctx) {
       () =>
         webCtx.webServer.register({
           kind: 'exact',
-          path: HANDOFF_TARGET_PATH,
+          path: HANDOFF_PLAN_PATH,
           handler: async (req, res) => {
             if (req.method !== 'POST') {
               res.writeHead(405, { allow: 'POST' })
               res.end()
               return
             }
-            let raw = ''
-            try {
-              const chunks = []
-              let size = 0
-              for await (const chunk of req) {
-                chunks.push(chunk)
-                size += chunk.length
-                if (size > 16 * 1024) break
-              }
-              raw = Buffer.concat(chunks).toString('utf8')
-            } catch {
-              raw = ''
-            }
             let body = {}
             try {
-              body = JSON.parse(raw || '{}')
+              body = await readJsonBody(req)
             } catch {
               body = {}
             }
             const sessionId = String(body.sessionId || '')
-            const phase = String(body.phase || '')
-            if (!sessionId || (phase !== 'initial' && phase !== 'after-first')) {
-              json(res, 400, { ok: false, error: 'sessionId 与 phase（initial / after-first）必填' })
+            const tier = String(body.tier || '')
+            if (!sessionId || (tier !== 'off' && tier !== 'light' && tier !== 'full')) {
+              json(res, 400, { ok: false, error: 'sessionId 与 tier（off / light / full）必填' })
               return
             }
-            let agent = null
-            try {
-              const agents = ctx.get('agents')
-              agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : null
-            } catch {
-              agent = null
-            }
-            const result = applyHandoffTarget(ctx, agent, sessionId, phase)
-            json(res, 200, { ...result, sessionId })
+            const result = await setPlanTier(ctx, sessionId, tier)
+            logHandoff('plan', { sessionId, tier, result })
+            json(res, 200, { ...result, sessionId, tier })
           },
         }),
-      'context-meter: handoff target route',
+      'context-meter: handoff plan route',
+    )
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_PERMISSION_PATH,
+          handler: async (req, res) => {
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'POST' })
+              res.end()
+              return
+            }
+            let body = {}
+            try {
+              body = await readJsonBody(req)
+            } catch {
+              body = {}
+            }
+            const sessionId = String(body.sessionId || '')
+            const preset = String(body.preset || '')
+            if (!sessionId || !preset) {
+              json(res, 400, { ok: false, error: 'sessionId 与 preset 必填' })
+              return
+            }
+            const result = applyPermissionPreset(ctx, sessionId, preset)
+            logHandoff('permission', { sessionId, preset, result })
+            json(res, result.ok ? 200 : 409, { ...result, sessionId, preset })
+          },
+        }),
+      'context-meter: handoff permission route',
+    )
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_DOC_PATH,
+          handler: (req, res) => {
+            if (req.method !== 'GET') {
+              res.writeHead(405, { allow: 'GET' })
+              res.end()
+              return
+            }
+            let file = ''
+            try {
+              const url = new URL(req.url || HANDOFF_DOC_PATH, 'http://localhost')
+              file = url.searchParams.get('path') || ''
+            } catch {
+              file = ''
+            }
+            if (!file) {
+              json(res, 400, { ok: false, error: 'path 必填' })
+              return
+            }
+            let text = ''
+            try {
+              text = readFileSync(file, 'utf8')
+            } catch (err) {
+              json(res, 404, { ok: false, error: String((err && err.message) || err) })
+              return
+            }
+            const permission = text.match(/执行 handoff 时的权限[:：]\s*(.+)/)
+            const agentPreset = text.match(/工作模式[:：]\s*(.+)/)
+            json(res, 200, {
+              ok: true,
+              permission: permission ? permission[1].trim() : '',
+              agentPreset: agentPreset ? agentPreset[1].trim() : '',
+            })
+          },
+        }),
+      'context-meter: handoff doc route',
     )
 
     webCtx.effect(

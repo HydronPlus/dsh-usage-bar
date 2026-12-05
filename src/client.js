@@ -28,8 +28,12 @@ window.__ModuleLoader__.load({
     const POLL_MS = 4000
     const ROUTE = '/context-meter/stats'
     const HANDOFF_ROUTE = '/context-meter/handoff'
-    /** 交接：让 host 端给新对话设置计划模式与权限（新对话刚建、还没有用户操作时）。 */
-    const HANDOFF_TARGET_ROUTE = '/context-meter/handoff-target'
+    /** 交接：计划档位走 flash-presets 的 /api/plan-mode/state，由 host 端转发。 */
+    const HANDOFF_PLAN_ROUTE = '/context-meter/handoff-plan'
+    /** 交接：权限预设由 host 端套用。 */
+    const HANDOFF_PERMISSION_ROUTE = '/context-meter/handoff-permission'
+    /** 交接：读回交接词里写的权限与工作模式。 */
+    const HANDOFF_DOC_ROUTE = '/context-meter/handoff-doc'
     const BACKFILL_ROUTE = '/context-meter/backfill'
     /** 交接请求轮询间隔。 */
     const HANDOFF_POLL_MS = 1500
@@ -225,15 +229,45 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 让 host 端给新对话套初始目标：phase=initial 给完全权限、phase=after-first 收紧到工作区内。 */
-    async function setHandoffTarget(sessionId, phase) {
+    /** POST 交接小工具；失败返回 null，调用方自己降级。 */
+    async function postHandoff(path, payload) {
       try {
-        const res = await fetch(HANDOFF_TARGET_ROUTE, {
+        const res = await fetch(path, {
           method: 'POST',
           cache: 'no-store',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({ sessionId, phase }),
+          body: JSON.stringify(payload),
         })
+        return (await res.json()) || null
+      } catch {
+        return null
+      }
+    }
+
+    /** 把某个对话设成 off / light / full；host 端会同时切原生的 /plan。 */
+    async function setPlanTierClient(sessionId, tier) {
+      const body = await postHandoff(HANDOFF_PLAN_ROUTE, { sessionId, tier })
+      return !!(body && body.ok)
+    }
+
+    /** 套权限预设；新对话刚建时 host 可能还没就绪，失败就小步重试。 */
+    async function setPermissionPreset(sessionId, preset, timeoutMs) {
+      const deadline = Date.now() + (Number(timeoutMs) || 0)
+      for (;;) {
+        const body = await postHandoff(HANDOFF_PERMISSION_ROUTE, { sessionId, preset })
+        if (body && body.ok) return true
+        if (Date.now() >= deadline) return false
+        await sleep(300)
+      }
+    }
+
+    /** 读交接词里写的「执行 handoff 时的权限 / 工作模式」。 */
+    async function readHandoffDoc(filePath) {
+      try {
+        const res = await fetch(
+          HANDOFF_DOC_ROUTE + '?path=' + encodeURIComponent(filePath),
+          { cache: 'no-store', headers: { accept: 'application/json' } },
+        )
         const body = await res.json()
         return body && body.ok ? body : null
       } catch {
@@ -241,7 +275,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function buildWritePrompt(filePath) {
+    function buildWritePrompt(filePath, origPreset, agentPreset) {
       return [
         '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：',
         filePath,
@@ -250,9 +284,11 @@ window.__ModuleLoader__.load({
         '1. 正文用中文，Markdown 格式；第一行写成「# 工作交接：<本次对话的标题>」。',
         '2. 至少包含：当前任务与目标、已完成的工作、修改过的文件（写完整绝对路径）、关键决策与原因、未完成事项与下一步、需要注意的约定或风险。',
         '3. 额外注明：下一个对话应继承的工作模式（标准 / PTC 计划 / 创造等；没有特别指定就写「与当前对话一致」）、项目的工作目录（绝对路径）、GitHub 与 npm 上的发布状态、当前版本号。',
-        '4. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。',
-        '5. 如果目标目录还不存在，请先创建。',
-        '6. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：<完整路径>',
+        '4. 额外注明：执行 handoff 时的权限：' + (origPreset || 'unknown') + '。',
+        '5. 额外注明：工作模式：' + (agentPreset || 'standard') + '。',
+        '6. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。',
+        '7. 如果目标目录还不存在，请先创建。',
+        '8. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：<完整路径>',
       ].join('\n')
     }
 
@@ -284,9 +320,17 @@ window.__ModuleLoader__.load({
      *   kind === 'full'  写完之后自动新建「原名 #N」对话并把读取清单直接发过去：
      *                    新对话初始为完全权限、计划关闭；首次输出结束后再收紧到工作区内并改名。
      */
-    async function runHandoff(ctx, sessionId, kind) {
+    /**
+     * 执行一次交接请求（旧对话 → 新对话全自动）。
+     *   kind === 'file'  只让模型写交接文件；
+     *   kind === 'full'  写文件、恢复旧对话、建新对话、发读取清单、等首轮输出、收尾。
+     * 旧对话在命令触发时已由 host 摆成「计划关闭 + 完全权限」，这里负责把它恢复。
+     */
+    async function runHandoff(ctx, sessionId, req) {
       const sessions = ctx.get('sessions')
       const ui = ctx.get('uiWorkspace')
+      const kind = req && req.kind === 'file' ? 'file' : 'full'
+      const origPreset = String((req && req.origPreset) || '')
       const title = readTitle(ctx, sessionId)
       let cwd = ''
       let agentPreset = ''
@@ -302,66 +346,89 @@ window.__ModuleLoader__.load({
       const filePath = dir + '/handoff-' + formatStamp(new Date()) + '.md'
       const wanted = nextTitle(title)
 
-      await withBinding(ctx, sessionId, async (binding) => {
-        await binding.session.prompt([{ type: 'text', text: buildWritePrompt(filePath) }], 'queue')
-      })
-
-      if (kind !== 'full') return
-
-      await waitIdle(ctx, sessionId, 300000)
-
-      const before = new Set(sessions.list.getSnapshot().ids || [])
-      let newId = ''
-      try {
-        ui.startSession(undefined, {})
-        newId = await waitNewSession(ctx, before, 15000)
-      } catch {
-        newId = ''
+      /** 把旧对话摆回交接前的状态：权限还原，计划档位回 light。 */
+      async function restoreOrigin() {
+        if (origPreset) await setPermissionPreset(sessionId, origPreset, 4000)
+        await setPlanTierClient(sessionId, 'light')
       }
 
-      if (!newId) {
-        // 退路：老方案，只把读取清单放进草稿，需要用户手动回车。
+      try {
+        await withBinding(ctx, sessionId, async (binding) => {
+          await binding.session.prompt(
+            [{ type: 'text', text: buildWritePrompt(filePath, origPreset, agentPreset) }],
+            'queue',
+          )
+        })
+
+        if (kind !== 'full') return
+
+        await waitIdle(ctx, sessionId, 300000)
+        await restoreOrigin()
+
+        const before = new Set(sessions.list.getSnapshot().ids || [])
+        let newId = ''
         try {
-          ui.startSession(undefined, {
-            prompt: buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset),
-            whenDraftExists: 'replace',
-          })
+          ui.startSession(undefined, agentPreset ? { agentPreset } : {})
+          newId = await waitNewSession(ctx, before, 15000)
         } catch {
-          // 建会话失败时不再重试
+          newId = ''
         }
-        return
-      }
 
-      const target = await setHandoffTarget(newId, 'initial')
-      if (!target || target.applied === false) {
-        console.warn('[context-meter] handoff target (initial) 未完全应用', target)
-      }
+        if (!newId) {
+          // 退路：老方案，只把读取清单放进草稿，需要用户手动回车。
+          try {
+            ui.startSession(undefined, {
+              prompt: buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset),
+              whenDraftExists: 'replace',
+            })
+          } catch {
+            // 建会话失败时不再重试
+          }
+          return
+        }
 
-      const bootstrap = buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset)
-      try {
+        // 新对话先摆成「计划关闭 + 仅只读」，再发读取清单。
+        await setPlanTierClient(newId, 'off')
+        await setPermissionPreset(newId, 'read-only', 6000)
+
+        const bootstrap = buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset)
         await withBinding(ctx, newId, async (binding) => {
           await binding.session.prompt([{ type: 'text', text: bootstrap }], 'queue')
         })
+        try {
+          if (typeof ui.openSession === 'function') ui.openSession(newId)
+        } catch {
+          // 切不过去也不影响新对话继续跑
+        }
+
+        await waitFirstReply(ctx, newId, 900000)
+
+        // 收尾：权限按交接词里写的来（读不到就沿用执行 handoff 时的权限），计划回轻量。
+        const doc = await readHandoffDoc(filePath)
+        const finalPreset = (doc && doc.permission) || origPreset || 'workspace-write'
+        await setPermissionPreset(newId, finalPreset, 6000)
+        await setPlanTierClient(newId, 'light')
+
+        try {
+          await withBinding(ctx, newId, async (binding) => {
+            await binding.session.rename(wanted)
+          })
+        } catch {
+          // 改名失败不影响交接本身
+        }
       } catch (err) {
-        console.warn('[context-meter] handoff 发送失败', err)
-        return
-      }
-
-      try {
-        if (typeof ui.openSession === 'function') ui.openSession(newId)
-      } catch {
-        // 切不过去也不影响新对话继续跑
-      }
-
-      await waitFirstReply(ctx, newId, 900000)
-      await setHandoffTarget(newId, 'after-first')
-
-      try {
-        await withBinding(ctx, newId, async (binding) => {
-          await binding.session.rename(wanted)
-        })
-      } catch {
-        // 改名失败不影响交接本身
+        console.warn('[context-meter] handoff failed', err)
+        await restoreOrigin()
+        try {
+          await fetch('/context-meter/disabled', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: sessionId, disabled: false }),
+          })
+        } catch {
+          // 回滚停用标记失败时保持原样
+        }
       }
     }
 
@@ -565,7 +632,7 @@ window.__ModuleLoader__.load({
               if (!alive) return
               busy = true
               try {
-                await runHandoff(runtimeCtx, sessionId, req.kind)
+                await runHandoff(runtimeCtx, sessionId, req)
               } catch (err) {
                 // 交接失败不打断进度条
                 console.warn('[context-meter] handoff failed', err)
@@ -1348,6 +1415,7 @@ window.__ModuleLoader__.load({
       hexToRgba,
       bodyColor,
       buildBootstrapPrompt,
+      buildWritePrompt,
       greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,

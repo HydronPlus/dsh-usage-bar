@@ -78,6 +78,7 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 - 每次版本更新后，自动同步版本日志（Version-logs 对应目录与本地 `Versions/`），不需要用户再提醒。
 - 上传到 GitHub 发布页的文档（README、CHANGELOG、`docs/releases/*`、Release 正文等），除「版本历史」和「更新日志」外不要改；确认必须改时，先说明改什么、影响哪里，写进计划、经用户批准后再改。
 - 没有特殊说明时，用户说「发布到 GitHub」也同时发布 npm（B/R 版本；A 不发）。
+- 每次回复的最后一个部分，单独用「程序版本」作为标题，写当前 `package.json.version`（含 A/B/R 档位）以及版本日志是否已同步（同步了写同步到哪个日志，没同步写原因）。
 
 ## 发布
 
