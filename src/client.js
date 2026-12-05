@@ -87,7 +87,7 @@ window.__ModuleLoader__.load({
 /* 停用行：由 paintRow 在会话行根元素上写 data-cm-off 属性驱动，整行压暗并划线。
    不用内联样式，避免输出中 React 重建标题节点时被覆盖。 */
 [data-cm-off="1"]{opacity:.6}
-[data-cm-off="1"] span,[data-cm-off="1"] p{text-decoration:line-through !important}
+[data-cm-off="1"] *{text-decoration:line-through !important}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
 `
 
