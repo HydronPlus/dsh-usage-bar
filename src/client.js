@@ -32,6 +32,8 @@ window.__ModuleLoader__.load({
     const HANDOFF_PLAN_ROUTE = '/context-meter/handoff-plan'
     /** 交接：权限预设由 host 端套用。 */
     const HANDOFF_PERMISSION_ROUTE = '/context-meter/handoff-permission'
+    /** 交接：读 / 写旧对话的工作模式（agentPreset），新对话要继承。 */
+    const HANDOFF_AGENT_PRESET_ROUTE = '/context-meter/handoff-agent-preset'
     /** 交接：读回交接词里写的权限与工作模式。 */
     const HANDOFF_DOC_ROUTE = '/context-meter/handoff-doc'
     const BACKFILL_ROUTE = '/context-meter/backfill'
@@ -294,6 +296,44 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 会话快照里的工作模式：优先 projectionValues.agentPreset，兼容旧的顶层字段。 */
+    function agentPresetOfSnapshot(byId, sessionId) {
+      const row = byId && byId[sessionId]
+      if (!row) return ''
+      const projected = row.projectionValues && row.projectionValues.agentPreset
+      if (typeof projected === 'string' && projected) return projected
+      if (typeof row.agentPreset === 'string' && row.agentPreset) return row.agentPreset
+      return ''
+    }
+
+    /** 从 host 读会话的工作模式；读不到返回空串。 */
+    async function readAgentPreset(sessionId) {
+      try {
+        const res = await fetch(
+          HANDOFF_AGENT_PRESET_ROUTE + '?sessionId=' + encodeURIComponent(sessionId),
+          { cache: 'no-store', headers: { accept: 'application/json' } },
+        )
+        const body = await res.json()
+        return body && body.ok && typeof body.preset === 'string' ? body.preset : ''
+      } catch {
+        return ''
+      }
+    }
+
+    /** 给新对话补设工作模式；agent 未就绪时小步重试，失败只记录、不阻塞交接。 */
+    async function setAgentPreset(sessionId, preset, timeoutMs) {
+      const deadline = Date.now() + (Number(timeoutMs) || 0)
+      for (;;) {
+        const body = await postHandoff(HANDOFF_AGENT_PRESET_ROUTE, { sessionId, preset })
+        if (body && body.ok) return true
+        if (Date.now() >= deadline) {
+          reportHandoffFailure('agent-preset', (body && body.reason) || preset || 'request-failed')
+          return false
+        }
+        await sleep(300)
+      }
+    }
+
     function buildWritePrompt(filePath, origPreset, agentPreset) {
       return [
         '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：',
@@ -327,7 +367,7 @@ window.__ModuleLoader__.load({
       lines.push('')
       if (newTitle) lines.push('你的会话标题将由系统命名为「' + newTitle + '」。')
       if (agentPreset) lines.push('继承的工作模式：' + agentPreset + '（没有特别说明就与上一个对话保持一致）。')
-      lines.push('读完并完成交接工作后，请删除交接文件；如果你判断删除不合适，可以保留并说明原因。')
+      lines.push('本轮（第一轮）只读，不要删除任何文件。等你确认交接内容无误、了解项目与交接状态后，最早在第二轮对话再删除交接文件；判断不删除更合适就保留并说明原因。')
       lines.push('')
       lines.push('读完后用两三句话概括你理解的当前状态和下一步，然后等我的指令。')
       return lines.join('\n')
@@ -352,14 +392,17 @@ window.__ModuleLoader__.load({
       const origPreset = String((req && req.origPreset) || '')
       const title = readTitle(ctx, sessionId)
       let cwd = ''
-      let agentPreset = ''
+      let agentPreset = String((req && req.agentPreset) || '')
       try {
         const row = sessions.list.getSnapshot().byId[sessionId]
         cwd = (row && row.cwd) || ''
-        agentPreset = (row && row.agentPreset) || ''
+        if (!agentPreset) {
+          agentPreset = agentPresetOfSnapshot(sessions.list.getSnapshot().byId, sessionId)
+        }
       } catch {
         cwd = ''
       }
+      if (!agentPreset) agentPreset = await readAgentPreset(sessionId)
 
       const dir = (cwd ? cwd.replace(/[\\/]+$/, '') + '/' : '') + 'Handoff'
       const filePath = dir + '/handoff-' + formatStamp(new Date()) + '.md'
@@ -406,6 +449,12 @@ window.__ModuleLoader__.load({
             // 建会话失败时不再重试
           }
           return
+        }
+
+        // 新对话要继承旧对话的工作模式：创建时已传 agentPreset，这里再复核并按需补设。
+        if (agentPreset) {
+          const actual = await readAgentPreset(newId)
+          if (actual !== agentPreset) await setAgentPreset(newId, agentPreset, 8000)
         }
 
         // 新对话先摆成「计划关闭 + 仅只读」，再发读取清单。
@@ -1466,6 +1515,7 @@ window.__ModuleLoader__.load({
       bodyColor,
       buildBootstrapPrompt,
       buildWritePrompt,
+      agentPresetOfSnapshot,
       greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,

@@ -40,6 +40,8 @@ const HANDOFF_PATH = '/context-meter/handoff'
 const HANDOFF_PLAN_PATH = '/context-meter/handoff-plan'
 const HANDOFF_PERMISSION_PATH = '/context-meter/handoff-permission'
 const HANDOFF_DOC_PATH = '/context-meter/handoff-doc'
+/** 交接：旧对话的工作模式（agentPreset）读 / 写，新对话要继承它。 */
+const HANDOFF_AGENT_PRESET_PATH = '/context-meter/handoff-agent-preset'
 /** 左侧栏着色用：批量返回多个会话的上下文占用率。 */
 const CONTEXTS_PATH = '/context-meter/contexts'
 /** 旧对话历史回填：POST 建任务，GET 查进度。 */
@@ -291,6 +293,44 @@ function applyPermissionPreset(ctx, sessionId, preset) {
   }
 }
 
+/** 读会话的工作模式（agentPreset）；读不到返回空串。 */
+function currentAgentPreset(ctx, session) {
+  if (!session) return ''
+  try {
+    const presets = ctx.get('agentPresets')
+    if (!presets || typeof presets.presetForSession !== 'function') return ''
+    return String(presets.presetForSession(session) || '')
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 给会话设置工作模式。新会话刚建好时 agent 可能还没附着，
+ * 所以轮询 agents.get(id) 最多 10 秒；失败只返回原因，不抛错。
+ */
+async function applyAgentPreset(ctx, sessionId, preset) {
+  const agents = ctx.get('agents')
+  const presets = ctx.get('agentPresets')
+  if (!agents || !presets || typeof presets.select !== 'function') {
+    return { ok: false, preset, reason: 'agentPresets 服务不可用' }
+  }
+  const deadline = Date.now() + 10000
+  while (Date.now() < deadline) {
+    const agent = agents.get(sessionId)
+    if (agent) {
+      try {
+        const applied = await presets.select(agent, preset)
+        return { ok: true, preset: String(applied || preset) }
+      } catch (err) {
+        return { ok: false, preset, reason: String((err && err.message) || err) }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  return { ok: false, preset, reason: 'agent 未就绪' }
+}
+
 /** 把交接流程的每一步写进 debug.log，方便事后复盘。 */
 function logHandoff(step, detail) {
   try {
@@ -313,21 +353,24 @@ async function enqueueHandoff(ctx, invocation, kind) {
   if (!sessionId) {
     return { kind: 'error', text: '拿不到当前会话 id，无法登记交接请求。' }
   }
-  // 1) 先读执行 handoff 时的权限：交接词要写这个值，收尾也要还原它。
-  const origPreset = currentPermissionPreset(ctx, sessionById(ctx, sessionId))
+  // 1) 先读执行 handoff 时的权限与工作模式：交接词要写这两个值，新对话也要继承工作模式。
+  const origSession = sessionById(ctx, sessionId)
+  const origPreset = currentPermissionPreset(ctx, origSession)
+  const agentPreset = currentAgentPreset(ctx, origSession)
   // 2) /handoff 才动计划与权限；/handoff-file 只写文件，不改对话状态。
   let plan = { ok: false, reason: 'skipped' }
   let permission = { ok: false, reason: 'skipped' }
   if (kind === 'full') {
     plan = await setPlanTier(ctx, sessionId, 'off')
     permission = applyPermissionPreset(ctx, sessionId, 'danger-full-access')
-    logHandoff('prepare', { sessionId, origPreset, plan, permission })
+    logHandoff('prepare', { sessionId, origPreset, agentPreset, plan, permission })
   }
   const queue = pendingHandoffs.get(sessionId) || []
   queue.push({
     kind,
     at: Date.now(),
     origPreset,
+    agentPreset,
     planOff: plan.ok,
     permission: permission.ok ? 'danger-full-access' : String(permission.reason || ''),
   })
@@ -687,6 +730,54 @@ export function apply(ctx) {
           },
         }),
       'context-meter: handoff permission route',
+    )
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_AGENT_PRESET_PATH,
+          handler: async (req, res) => {
+            if (req.method === 'GET') {
+              let sessionId = ''
+              try {
+                const url = new URL(req.url || HANDOFF_AGENT_PRESET_PATH, 'http://localhost')
+                sessionId = url.searchParams.get('sessionId') || ''
+              } catch {
+                // 查询串异常时按空会话处理
+              }
+              if (!sessionId) {
+                json(res, 400, { ok: false, error: 'sessionId 必填' })
+                return
+              }
+              const preset = currentAgentPreset(ctx, sessionById(ctx, sessionId))
+              if (preset) json(res, 200, { ok: true, preset })
+              else json(res, 200, { ok: false, reason: '未记录工作模式' })
+              return
+            }
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'GET, POST' })
+              res.end()
+              return
+            }
+            let body = {}
+            try {
+              body = await readJsonBody(req)
+            } catch {
+              body = {}
+            }
+            const sessionId = String(body.sessionId || '')
+            const preset = String(body.preset || '')
+            if (!sessionId || !preset) {
+              json(res, 400, { ok: false, error: 'sessionId 与 preset 必填' })
+              return
+            }
+            const result = await applyAgentPreset(ctx, sessionId, preset)
+            logHandoff('agent-preset', { sessionId, preset, result })
+            json(res, result.ok ? 200 : 409, { ...result, sessionId })
+          },
+        }),
+      'context-meter: handoff agent preset route',
     )
 
     webCtx.effect(

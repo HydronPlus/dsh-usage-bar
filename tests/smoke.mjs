@@ -329,11 +329,24 @@ assert.ok(boot.includes('AGENTS.md（若存在）'), '引导清单应标注项�
 const bootFull = helpers.buildBootstrapPrompt('/a/handoff.md', '/p', '/g/AGENTS.md', 'Create #2', '标准')
 assert.ok(bootFull.includes('Create #2'), '引导清单应写明新会话标题')
 assert.ok(bootFull.includes('标准'), '引导清单应写明继承的工作模式')
-assert.ok(bootFull.includes('删除交接文件'), '引导清单应要求交接后删除交接文件')
+assert.ok(bootFull.includes('第一轮'), '引导清单应说明第一轮只读')
+assert.ok(bootFull.includes('第二轮'), '引导清单应把删除交接文件排到第二轮')
+assert.ok(
+  !bootFull.includes('读完并完成交接工作后，请删除'),
+  '引导清单不应再要求读完就删，避免第一轮只读时申请删除',
+)
 const write = helpers.buildWritePrompt('C:/tmp/h.md', 'danger-full-access', 'standard')
 assert.ok(write.includes('执行 handoff 时的权限：danger-full-access'), '交接词应写明执行时的权限')
 assert.ok(write.includes('工作模式：standard'), '交接词应写明工作模式')
 assert.ok(!write.includes('undefined'), '交接词不应出现 undefined')
+// 工作模式读取：快照里真实字段是 projectionValues.agentPreset
+assert.equal(
+  helpers.agentPresetOfSnapshot({ a: { projectionValues: { agentPreset: 'ptc' } } }, 'a'),
+  'ptc',
+  '应优先读 projectionValues.agentPreset',
+)
+assert.equal(helpers.agentPresetOfSnapshot({ a: { agentPreset: 'standard' } }, 'a'), 'standard', '应兼容旧的顶层字段')
+assert.equal(helpers.agentPresetOfSnapshot({}, 'a'), '', '读不到时返回空串')
 assert.equal(helpers.warnText(), 'dsh-usage-bar', '顶栏警告文案')
 assert.equal(helpers.backfillLabel(), '统计历史Tokens', '回填按钮文案')
 assert.equal(helpers.progressText(0.456), '46%', '回填进度应按百分比取整')
