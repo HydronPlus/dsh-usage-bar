@@ -38,6 +38,12 @@ window.__ModuleLoader__.load({
     const PERMISSION_PRESETS = ['read-only', 'workspace-write', 'danger-full-access', 'auto']
     /** 交接：读回交接词里写的权限与工作模式。 */
     const HANDOFF_DOC_ROUTE = '/context-meter/handoff-doc'
+    /** 交接：确认后才真正改计划/权限；取消只清前端状态。 */
+    const HANDOFF_START_ROUTE = '/context-meter/handoff-start'
+    const HANDOFF_CANCEL_ROUTE = '/context-meter/handoff-cancel'
+    /** 交接失败卡片：日志路径与「打开日志目录」。 */
+    const HANDOFF_LOG_ROUTE = '/context-meter/handoff-log'
+    const HANDOFF_OPEN_LOG_ROUTE = '/context-meter/handoff-open-log'
     const BACKFILL_ROUTE = '/context-meter/backfill'
     /** 交接请求轮询间隔。 */
     const HANDOFF_POLL_MS = 1500
@@ -96,6 +102,32 @@ window.__ModuleLoader__.load({
    不用内联样式，避免输出中 React 重建标题节点时被覆盖。 */
 [data-cm-off="1"]{opacity:.6}
 [data-cm-off="1"] *{text-decoration:line-through !important}
+/* 交接弹窗：确认 / 执行中 / 成功 / 失败四态，横向居中、纵向贴着输入框或任务面板上沿。 */
+.__cm-hd{position:fixed;left:50%;transform:translateX(-50%);z-index:950;
+  width:min(520px,calc(100vw - 32px));display:flex;flex-direction:column;gap:10px;
+  padding:14px 18px;border-radius:10px;background:rgba(30,26,20,.97);
+  border:1px solid rgba(230,167,0,.5);color:#f0e6d2;font-size:13px;line-height:20px;
+  box-shadow:0 10px 32px rgba(0,0,0,.45);pointer-events:auto}
+.__cm-hd-line{text-align:center;white-space:normal}
+.__cm-hd-title{font-size:14px;font-weight:600;color:#ffd479}
+.__cm-hd-muted{color:rgba(240,230,210,.75)}
+.__cm-hd-actions{display:flex;justify-content:center;gap:12px;margin-top:2px}
+.__cm-hd-btn{padding:4px 20px;border-radius:6px;border:0;font:inherit;font-size:13px;
+  cursor:pointer;color:#fff}
+.__cm-hd-btn-ok{background:#2ea043}
+.__cm-hd-btn-ok:hover{background:#3fb950}
+.__cm-hd-btn-cancel{background:#d9534f}
+.__cm-hd-btn-cancel:hover{background:#e5635f}
+.__cm-hd-btn-warn{background:transparent;border:1px solid rgba(230,167,0,.6);color:#e6a700}
+.__cm-hd-btn-warn:hover{background:rgba(230,167,0,.15)}
+.__cm-hd-progress{height:4px;border:1px solid #e6a700;border-radius:1px;background:#fff;overflow:hidden}
+.__cm-hd-progress-track{position:relative;height:100%;overflow:hidden}
+.__cm-hd-progress-block{position:absolute;top:0;bottom:0;left:-18%;width:18%;background:#e6a700;
+  border-radius:1px;animation:__cm-hd-slide 1.1s linear infinite}
+@keyframes __cm-hd-slide{0%{left:-18%}100%{left:100%}}
+.__cm-hd-fillbar{position:absolute;inset:0;background:#e6a700}
+.__cm-hd-progress-done{background:#2ea043}
+.__cm-hd-progress-fail{background:#d9534f}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
 `
 
@@ -397,9 +429,10 @@ window.__ModuleLoader__.load({
      *   kind === 'full'  写文件、恢复旧对话、建新对话、发读取清单、等首轮输出、收尾。
      * 旧对话在命令触发时已由 host 摆成「计划关闭 + 完全权限」，这里负责把它恢复。
      */
-    async function runHandoff(ctx, sessionId, req) {
+    async function runHandoff(ctx, sessionId, req, onProgress) {
       const sessions = ctx.get('sessions')
       const ui = ctx.get('uiWorkspace')
+      const step = typeof onProgress === 'function' ? onProgress : () => {}
       const kind = req && req.kind === 'file' ? 'file' : 'full'
       const origPreset = String((req && req.origPreset) || '')
       const title = readTitle(ctx, sessionId)
@@ -429,6 +462,7 @@ window.__ModuleLoader__.load({
       }
 
       try {
+        step(1, HANDOFF_STEPS[0])
         await withBinding(ctx, sessionId, async (binding) => {
           await binding.session.prompt(
             [{ type: 'text', text: buildWritePrompt(filePath, origPreset, agentPreset) }],
@@ -438,9 +472,12 @@ window.__ModuleLoader__.load({
 
         if (kind !== 'full') return
 
+        step(2, HANDOFF_STEPS[1])
         await waitIdle(ctx, sessionId, 300000)
-        if (!(await restoreOrigin())) setBannerNotice('交接收尾未完成，详见 debug.log')
+        step(3, HANDOFF_STEPS[2])
+        if (!(await restoreOrigin())) throw new Error('恢复旧对话的计划或权限失败')
 
+        step(4, HANDOFF_STEPS[3])
         const before = new Set(sessions.list.getSnapshot().ids || [])
         let newId = ''
         try {
@@ -460,7 +497,7 @@ window.__ModuleLoader__.load({
           } catch {
             // 建会话失败时不再重试
           }
-          return
+          throw new Error('未能自动创建新对话，已退回草稿方案，需要手动回车')
         }
 
         // 新对话要继承旧对话的工作模式：创建时已传 agentPreset，这里再复核并按需补设。
@@ -470,9 +507,11 @@ window.__ModuleLoader__.load({
         }
 
         // 新对话先摆成「计划关闭 + 仅只读」，再发读取清单。
+        step(5, HANDOFF_STEPS[4])
         await setPlanTierClient(newId, 'off')
         await setPermissionPreset(newId, 'read-only', 6000)
 
+        step(6, HANDOFF_STEPS[5])
         const bootstrap = buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset)
         await withBinding(ctx, newId, async (binding) => {
           await binding.session.prompt([{ type: 'text', text: bootstrap }], 'queue')
@@ -483,9 +522,11 @@ window.__ModuleLoader__.load({
           // 切不过去也不影响新对话继续跑
         }
 
+        step(7, HANDOFF_STEPS[6])
         await waitFirstReply(ctx, newId, 900000)
 
         // 收尾：权限按交接词里写的来（读不到就沿用执行 handoff 时的权限），计划回轻量。
+        step(8, HANDOFF_STEPS[7])
         const doc = await readHandoffDoc(filePath)
         const docPreset = normalizePreset(doc && doc.permission)
         if (doc && doc.permission && !docPreset) {
@@ -494,8 +535,11 @@ window.__ModuleLoader__.load({
         const finalPreset = docPreset || normalizePreset(origPreset) || 'workspace-write'
         const permOk = await setPermissionPreset(newId, finalPreset, 6000)
         const planOk = await setPlanTierClient(newId, 'light')
-        if (!permOk || !planOk) setBannerNotice('交接收尾未完成，详见 debug.log')
+        if (!permOk || !planOk) {
+          throw new Error('恢复新对话的权限或计划失败（权限 ' + finalPreset + '）')
+        }
 
+        step(9, HANDOFF_STEPS[8])
         try {
           await withBinding(ctx, newId, async (binding) => {
             await binding.session.rename(wanted)
@@ -505,7 +549,11 @@ window.__ModuleLoader__.load({
         }
       } catch (err) {
         console.warn('[context-meter] handoff failed', err)
-        if (!(await restoreOrigin())) setBannerNotice('交接收尾未完成，详见 debug.log')
+        try {
+          await restoreOrigin()
+        } catch {
+          // 尽力恢复旧对话，失败不再叠加错误
+        }
         try {
           await fetch('/context-meter/disabled', {
             method: 'POST',
@@ -516,7 +564,222 @@ window.__ModuleLoader__.load({
         } catch {
           // 回滚停用标记失败时保持原样
         }
+        throw err
       }
+    }
+
+    /** 交接弹窗按钮：确认后先让 host 改计划/权限，再跑客户端编排。 */
+    async function confirmHandoff(sessionId) {
+      const ui = getHandoffUi(sessionId)
+      if (!ui || ui.phase !== 'confirm') return
+      const req = ui.req || {}
+      const kind = req.kind === 'file' ? 'file' : 'full'
+      setHandoffUi(sessionId, {
+        phase: 'running',
+        index: 0,
+        total: HANDOFF_STEPS.length,
+        task: '准备中',
+        error: '',
+      })
+      try {
+        const started = await postHandoff(HANDOFF_START_ROUTE, { sessionId, kind })
+        if (!started || !started.ok) {
+          throw new Error((started && (started.error || started.reason)) || '启动交接失败')
+        }
+        await runHandoff(runtimeCtx, sessionId, req, (index, task) => {
+          setHandoffUi(sessionId, { phase: 'running', index, total: HANDOFF_STEPS.length, task })
+        })
+        setHandoffUi(sessionId, {
+          phase: 'success',
+          index: HANDOFF_STEPS.length,
+          countdown: 3,
+          task: HANDOFF_STEPS[HANDOFF_STEPS.length - 1],
+        })
+      } catch (err) {
+        console.warn('[context-meter] handoff failed', err)
+        setHandoffUi(sessionId, {
+          phase: 'failure',
+          error: String((err && err.message) || err || '未知错误'),
+        })
+      }
+    }
+
+    /** 取消：宿主机未做任何改动，清掉前端状态即可。 */
+    async function cancelHandoff(sessionId) {
+      try {
+        await postHandoff(HANDOFF_CANCEL_ROUTE, { sessionId })
+      } catch {
+        // 取消失败也照样收起
+      }
+      closeHandoff(sessionId)
+    }
+
+    /** 关闭弹窗；如有排队请求，立刻弹出下一个确认。 */
+    function closeHandoff(sessionId) {
+      const prev = getHandoffUi(sessionId)
+      clearHandoffUi(sessionId)
+      if (!prev || !Array.isArray(prev.pending) || prev.pending.length === 0) return
+      const next = prev.pending[0]
+      setHandoffUi(sessionId, {
+        phase: 'confirm',
+        req: next,
+        pending: prev.pending.slice(1),
+        index: 0,
+        total: HANDOFF_STEPS.length,
+        task: '',
+        error: '',
+        countdown: 3,
+      })
+    }
+
+    function openHandoffLog() {
+      fetch(HANDOFF_OPEN_LOG_ROUTE, { method: 'POST', cache: 'no-store' }).catch(() => {})
+    }
+
+    function HandoffDialog(props) {
+      const sessionId = props.sessionId
+      const [ui, setUi] = React.useState(getHandoffUi(sessionId))
+      const [bottom, setBottom] = React.useState(160)
+      const [logPath, setLogPath] = React.useState('')
+      const cardRef = React.useRef(null)
+
+      React.useEffect(() => {
+        const listener = (sid, next) => {
+          if (sid === sessionId) setUi(next)
+        }
+        handoffUiListeners.add(listener)
+        setUi(getHandoffUi(sessionId))
+        return () => {
+          handoffUiListeners.delete(listener)
+        }
+      }, [sessionId])
+
+      // 位置：贴着任务面板或输入框上沿；每 500ms 重测，窗口变化也重测。
+      React.useEffect(() => {
+        const measure = () => setBottom(measureHandoffAnchor())
+        measure()
+        const timer = window.setInterval(measure, 500)
+        window.addEventListener('resize', measure)
+        return () => {
+          window.clearInterval(timer)
+          window.removeEventListener('resize', measure)
+        }
+      }, [sessionId])
+
+      const phase = ui ? ui.phase : ''
+
+      // 失败卡片上显示 debug.log 的绝对路径。
+      React.useEffect(() => {
+        if (phase !== 'failure') return undefined
+        let alive = true
+        fetch(HANDOFF_LOG_ROUTE, { cache: 'no-store', headers: { accept: 'application/json' } })
+          .then((res) => res.json())
+          .then((body) => {
+            if (alive && body && body.ok && body.path) setLogPath(String(body.path))
+          })
+          .catch(() => {})
+        return () => {
+          alive = false
+        }
+      }, [phase, sessionId])
+
+      // 成功后 3 秒自动关闭。
+      React.useEffect(() => {
+        if (phase !== 'success') return undefined
+        const started = Date.now()
+        const timer = window.setInterval(() => {
+          const left = 3 - Math.floor((Date.now() - started) / 1000)
+          if (left <= 0) {
+            window.clearInterval(timer)
+            closeHandoff(sessionId)
+            return
+          }
+          setHandoffUi(sessionId, { countdown: left })
+        }, 250)
+        return () => window.clearInterval(timer)
+      }, [phase, sessionId])
+
+      // 确认态点卡片外任意位置 = 取消。
+      React.useEffect(() => {
+        if (phase !== 'confirm') return undefined
+        const onDown = (event) => {
+          if (cardRef.current && !cardRef.current.contains(event.target)) {
+            cancelHandoff(sessionId)
+          }
+        }
+        document.addEventListener('mousedown', onDown, true)
+        return () => document.removeEventListener('mousedown', onDown, true)
+      }, [phase, sessionId])
+
+      if (!ui) return null
+
+      const total = Number(ui.total) || HANDOFF_STEPS.length
+      const index = Math.max(0, Math.min(total, Number(ui.index) || 0))
+      const kindText = ui.req && ui.req.kind === 'file' ? '/handoff-file' : '/handoff'
+      const lines = []
+      const actions = []
+      if (phase === 'confirm') {
+        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '您正在调用 ' + kindText + ' 命令'))
+        lines.push(
+          h('div', { key: 'l2', className: '__cm-hd-line' },
+            kindText === '/handoff-file' ? '此操作将会生成交接文件' : '此操作将会生成交接文件并自动开新对话'),
+        )
+        lines.push(h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted' }, '请确认：'))
+        actions.push(
+          h('button', { key: 'ok', type: 'button', className: '__cm-hd-btn __cm-hd-btn-ok', onClick: () => confirmHandoff(sessionId) }, '确认'),
+          h('button', { key: 'cancel', type: 'button', className: '__cm-hd-btn __cm-hd-btn-cancel', onClick: () => cancelHandoff(sessionId) }, '取消'),
+        )
+      } else if (phase === 'running') {
+        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '命令 ' + kindText + ' 执行中…'))
+        lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, handoffStepText(index, total)))
+        lines.push(h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted' }, '当前任务：' + (ui.task || '准备中')))
+      } else if (phase === 'success') {
+        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '命令 ' + kindText + ' 执行完毕'))
+        lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, handoffCountdown(ui.countdown)))
+        actions.push(
+          h('button', { key: 'close', type: 'button', className: '__cm-hd-btn __cm-hd-btn-warn', onClick: () => closeHandoff(sessionId) }, '关闭'),
+        )
+      } else if (phase === 'failure') {
+        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '命令 ' + kindText + ' 执行失败'))
+        lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, '错误原因：' + (ui.error || '未知错误')))
+        lines.push(
+          h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted' },
+            '详细请检查 debug.log（' + (logPath || '加载中…') + '）'),
+        )
+        actions.push(
+          h('button', { key: 'log', type: 'button', className: '__cm-hd-btn __cm-hd-btn-warn', onClick: openHandoffLog }, '打开日志目录'),
+          h('button', { key: 'close', type: 'button', className: '__cm-hd-btn __cm-hd-btn-warn', onClick: () => closeHandoff(sessionId) }, '关闭'),
+        )
+      }
+
+      const bar = phase === 'confirm'
+        ? null
+        : h(
+            'div',
+            { key: 'bar', className: '__cm-hd-progress' },
+            h(
+              'div',
+              { className: '__cm-hd-progress-track' },
+              phase === 'running'
+                ? h('span', { className: '__cm-hd-progress-block' })
+                : h('span', {
+                    className:
+                      '__cm-hd-fillbar ' +
+                      (phase === 'success' ? '__cm-hd-progress-done' : '__cm-hd-progress-fail'),
+                  }),
+            ),
+          )
+
+      return ReactDOM.createPortal(
+        h(
+          'div',
+          { className: '__cm-hd', role: 'dialog', ref: cardRef, style: { bottom: bottom + 'px' } },
+          lines,
+          bar,
+          actions.length ? h('div', { className: '__cm-hd-actions' }, actions) : null,
+        ),
+        document.body,
+      )
     }
 
     function format(n) {
@@ -608,6 +871,89 @@ window.__ModuleLoader__.load({
     function progressText(ratio) {
       const pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)))
       return pct + '%'
+    }
+
+    // ---------------------------------------------------------------
+    // 交接弹窗状态（模块级，按会话保存）
+    //
+    // 保存到这里而不是组件 state：用户切到别的会话再切回来，失败卡片仍然在；
+    // 只有「关闭」按钮才会把失败态清掉。
+    // ---------------------------------------------------------------
+    const handoffUiBySession = new Map()
+    const handoffUiListeners = new Set()
+
+    /** 交接流程步骤：进度弹窗按这个顺序报「剩余步骤 / 当前任务」。 */
+    const HANDOFF_STEPS = [
+      '生成交接文件',
+      '等待旧对话写完交接文件',
+      '恢复旧对话的计划与权限',
+      '创建新对话',
+      '设置新对话的初始状态',
+      '发送交接词',
+      '等待新对话读完交接文件',
+      '恢复新对话的权限与计划',
+      '重命名新对话',
+    ]
+
+    function getHandoffUi(sessionId) {
+      return handoffUiBySession.get(sessionId) || null
+    }
+
+    function notifyHandoffUi(sessionId, ui) {
+      for (const fn of handoffUiListeners) {
+        try {
+          fn(sessionId, ui)
+        } catch {
+          // 单个订阅者出错不影响其它
+        }
+      }
+    }
+
+    function setHandoffUi(sessionId, patch) {
+      const prev = handoffUiBySession.get(sessionId) || {}
+      const next = { ...prev, ...patch }
+      handoffUiBySession.set(sessionId, next)
+      notifyHandoffUi(sessionId, next)
+      return next
+    }
+
+    function clearHandoffUi(sessionId) {
+      handoffUiBySession.delete(sessionId)
+      notifyHandoffUi(sessionId, null)
+    }
+
+    function handoffStepText(index, total) {
+      const t = Number(total) || HANDOFF_STEPS.length
+      const i = Math.max(0, Math.min(t, Number(index) || 0))
+      return '剩余步骤：' + Math.max(0, t - i) + '/' + t
+    }
+
+    function handoffCountdown(n) {
+      return '此窗口将在（倒数 ' + Math.max(0, Math.round(Number(n) || 0)) + 's）后关闭'
+    }
+
+    /**
+     * 让弹窗底边贴着「任务」面板或输入框的上沿：
+     * 任务面板展开时它在输入框上方，收起时退化为输入框上沿，量不到就回退 160px。
+     */
+    function measureHandoffAnchor() {
+      let top = 0
+      try {
+        const composer =
+          document.querySelector('[class*="composerBar"]') ||
+          document.querySelector('[class*="composerSeat"]')
+        if (composer) top = composer.getBoundingClientRect().top
+        const todo =
+          document.querySelector('[class*="todoDock"]') ||
+          document.querySelector('[class*="TodoPanel"]')
+        if (todo) {
+          const rect = todo.getBoundingClientRect()
+          if (rect.height > 0 && rect.top > 40 && (!top || rect.top < top)) top = rect.top
+        }
+      } catch {
+        top = 0
+      }
+      return top > 0 ? Math.max(120, Math.round(top - 8)) : 160
     }
 
     /**
@@ -727,14 +1073,13 @@ window.__ModuleLoader__.load({
         }
       }, [sessionId, refresh])
 
-      // 交接请求轮询：/handoff 或 /handoff-file 在 host 端登记后由这里执行。
+      // 交接请求轮询：host 只负责登记，这里收到后先弹确认，不直接执行。
       React.useEffect(() => {
         if (!sessionId || !runtimeCtx) return undefined
         let alive = true
-        let busy = false
 
         async function tick() {
-          if (!alive || busy) return
+          if (!alive) return
           try {
             const res = await fetch(
               HANDOFF_ROUTE + '?sessionId=' + encodeURIComponent(sessionId),
@@ -743,17 +1088,23 @@ window.__ModuleLoader__.load({
             const body = await res.json()
             if (!alive || !body || !body.ok) return
             const list = Array.isArray(body.requests) ? body.requests : []
-            for (const req of list) {
-              if (!alive) return
-              busy = true
-              try {
-                await runHandoff(runtimeCtx, sessionId, req)
-              } catch (err) {
-                // 交接失败不打断进度条
-                console.warn('[context-meter] handoff failed', err)
-              } finally {
-                busy = false
-              }
+            if (list.length === 0) return
+            const current = getHandoffUi(sessionId)
+            if (!current) {
+              setHandoffUi(sessionId, {
+                phase: 'confirm',
+                req: list[0],
+                pending: list.slice(1),
+                index: 0,
+                total: HANDOFF_STEPS.length,
+                task: '',
+                error: '',
+                countdown: 3,
+              })
+            } else {
+              const pending = Array.isArray(current.pending) ? current.pending.slice() : []
+              for (const req of list) pending.push(req)
+              setHandoffUi(sessionId, { pending })
             }
           } catch {
             // 轮询失败静默
@@ -977,6 +1328,7 @@ window.__ModuleLoader__.load({
           h('span', { className: '__cm-sep', style: { color } }, '·'),
           h('span', { className: '__cm-num', style: { color } }, pctRaw.toFixed(1) + '%'),
         ),
+        h(HandoffDialog, { sessionId }),
         showWarn || Boolean(notice)
           ? ReactDOM.createPortal(
               h(
@@ -1533,6 +1885,8 @@ window.__ModuleLoader__.load({
       buildWritePrompt,
       agentPresetOfSnapshot,
       normalizePreset,
+      handoffStepText,
+      handoffCountdown,
       greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,

@@ -357,6 +357,10 @@ assert.equal(helpers.progressText(0.456), '46%', '回填进度应按百分比取
 assert.equal(helpers.bannerTop(0), 48, '量不到 tab 行时回退 48px')
 assert.equal(helpers.bannerTop(52), 62, '警告条应在 tab 行下方 10px')
 assert.equal(helpers.bannerTop(undefined), 48, '非数字回落 48px')
+assert.equal(helpers.handoffStepText(1, 9), '剩余步骤：8/9', '进度弹窗按已走步数算剩余')
+assert.equal(helpers.handoffStepText(9, 9), '剩余步骤：0/9', '最后一步剩余为 0')
+assert.equal(helpers.handoffCountdown(3), '此窗口将在（倒数 3s）后关闭')
+assert.equal(helpers.handoffCountdown(0), '此窗口将在（倒数 0s）后关闭')
 console.log('client ok: helpers clamp/zone/green/banner/progress/bootstrap/backfill')
 
 // 自采用量存储：纯累加、非法值忽略、落盘后可重新加载

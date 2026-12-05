@@ -16,6 +16,7 @@
  * 浏览器端直连 18787 会被 CORS 拦住，所以必须由 host 中转。
  */
 
+import { spawn } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -42,6 +43,12 @@ const HANDOFF_PERMISSION_PATH = '/context-meter/handoff-permission'
 const HANDOFF_DOC_PATH = '/context-meter/handoff-doc'
 /** 交接：旧对话的工作模式（agentPreset）读 / 写，新对话要继承它。 */
 const HANDOFF_AGENT_PRESET_PATH = '/context-meter/handoff-agent-preset'
+/** 交接：确认后真正改计划/权限/停用标记；取消只清前端状态，不碰宿主机。 */
+const HANDOFF_START_PATH = '/context-meter/handoff-start'
+const HANDOFF_CANCEL_PATH = '/context-meter/handoff-cancel'
+/** 交接失败卡片用：日志路径与「打开日志目录」。 */
+const HANDOFF_LOG_PATH = '/context-meter/handoff-log'
+const HANDOFF_OPEN_LOG_PATH = '/context-meter/handoff-open-log'
 /** 交接词里「权限」只认这几个预设名，避免把 Markdown 格式当值。 */
 const PERMISSION_PRESETS = new Set(['read-only', 'workspace-write', 'danger-full-access', 'auto'])
 /** 左侧栏着色用：批量返回多个会话的上下文占用率。 */
@@ -70,7 +77,16 @@ export function bootLog(file = DEBUG_FILE) {
     const data = {
       kind: 'boot',
       version: PLUGIN_VERSION,
-      routes: [HANDOFF_PLAN_PATH, HANDOFF_PERMISSION_PATH, HANDOFF_DOC_PATH],
+      routes: [
+        HANDOFF_PLAN_PATH,
+        HANDOFF_PERMISSION_PATH,
+        HANDOFF_DOC_PATH,
+        HANDOFF_AGENT_PRESET_PATH,
+        HANDOFF_START_PATH,
+        HANDOFF_CANCEL_PATH,
+        HANDOFF_LOG_PATH,
+        HANDOFF_OPEN_LOG_PATH,
+      ],
     }
     appendFileSync(file, '[' + new Date().toISOString() + '] boot ' + JSON.stringify(data) + '\n')
   } catch {
@@ -380,41 +396,50 @@ async function enqueueHandoff(ctx, invocation, kind) {
   const origSession = sessionById(ctx, sessionId)
   const origPreset = currentPermissionPreset(ctx, origSession)
   const agentPreset = currentAgentPreset(ctx, origSession)
-  // 2) /handoff 才动计划与权限；/handoff-file 只写文件，不改对话状态。
-  let plan = { ok: false, reason: 'skipped' }
-  let permission = { ok: false, reason: 'skipped' }
-  if (kind === 'full') {
-    plan = await setPlanTier(ctx, sessionId, 'off')
-    permission = applyPermissionPreset(ctx, sessionId, 'danger-full-access')
-    logHandoff('prepare', { sessionId, origPreset, agentPreset, plan, permission })
-  }
+  // 2) 只登记请求：改计划/权限/停用标记都发生在浏览器端弹窗「确认」之后（start 路由），
+  //    用户点「取消」时不会留下任何副作用。
   const queue = pendingHandoffs.get(sessionId) || []
   queue.push({
     kind,
     at: Date.now(),
     origPreset,
     agentPreset,
-    planOff: plan.ok,
-    permission: permission.ok ? 'danger-full-access' : String(permission.reason || ''),
   })
   pendingHandoffs.set(sessionId, queue)
-
-  // 交接之后原对话就「交出去了」，顺手标记为停用，方便在侧栏一眼认出来。
-  try {
-    const ids = readDisabledIds()
-    ids[normId(sessionId)] = { at: Date.now(), by: 'handoff' }
-    writeDisabledIds(ids)
-  } catch {
-    // 标记失败不影响交接本身
-  }
+  logHandoff('enqueue', { sessionId, kind, origPreset, agentPreset })
 
   return {
     kind: 'success',
     text:
       kind === 'full'
-        ? '已登记：计划模式已关闭、权限已切到完全权限。接下来生成交接文件 → 新建「原名 #N」对话 → 在新对话里读取交接文件。'
-        : '已登记：生成本次对话的工作交接文件。写完后会给出完整路径。',
+        ? '已登记交接请求，请在弹窗中确认：确认后会生成交接文件、自动开新对话并读取交接文件。'
+        : '已登记交接请求，请在弹窗中确认：确认后会生成本次对话的工作交接文件。',
   }
+}
+
+/**
+ * 弹窗确认后调用：真正把旧对话摆到「计划关闭 + 完全权限」，并写入停用标记。
+ * 返回交接词要用的 origPreset / agentPreset，供客户端继续编排。
+ */
+async function startHandoff(ctx, sessionId, kind) {
+  const session = sessionById(ctx, sessionId)
+  const origPreset = currentPermissionPreset(ctx, session)
+  const agentPreset = currentAgentPreset(ctx, session)
+  let plan = { ok: false, reason: 'skipped' }
+  let permission = { ok: false, reason: 'skipped' }
+  if (kind === 'full') {
+    plan = await setPlanTier(ctx, sessionId, 'off')
+    permission = applyPermissionPreset(ctx, sessionId, 'danger-full-access')
+    try {
+      const ids = readDisabledIds()
+      ids[normId(sessionId)] = { at: Date.now(), by: 'handoff' }
+      writeDisabledIds(ids)
+    } catch {
+      // 标记失败不影响交接本身
+    }
+  }
+  logHandoff('start', { sessionId, kind, origPreset, agentPreset, plan, permission })
+  return { ok: true, kind, origPreset, agentPreset, plan, permission }
 }
 
 export function apply(ctx) {
@@ -753,6 +778,108 @@ export function apply(ctx) {
           },
         }),
       'context-meter: handoff permission route',
+    )
+
+    // 确认后启动：改计划/权限/停用标记都放在这里，保证「取消」无副作用。
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_START_PATH,
+          handler: async (req, res) => {
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'POST' })
+              res.end()
+              return
+            }
+            let body = {}
+            try {
+              body = await readJsonBody(req)
+            } catch {
+              body = {}
+            }
+            const sessionId = String(body.sessionId || '')
+            const kind = body.kind === 'file' ? 'file' : 'full'
+            if (!sessionId) {
+              json(res, 400, { ok: false, error: 'sessionId 必填' })
+              return
+            }
+            const result = await startHandoff(ctx, sessionId, kind)
+            json(res, 200, { ...result, sessionId })
+          },
+        }),
+      'context-meter: handoff start route',
+    )
+
+    // 取消：宿主机没有做任何改动，这里只回报成功，让前端收起弹窗。
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_CANCEL_PATH,
+          handler: async (req, res) => {
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'POST' })
+              res.end()
+              return
+            }
+            let body = {}
+            try {
+              body = await readJsonBody(req)
+            } catch {
+              body = {}
+            }
+            const sessionId = String(body.sessionId || '')
+            json(res, 200, { ok: true, sessionId, cancelled: true })
+          },
+        }),
+      'context-meter: handoff cancel route',
+    )
+
+    // 失败卡片显示日志绝对路径。
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_LOG_PATH,
+          handler: (req, res) => {
+            if (req.method !== 'GET') {
+              res.writeHead(405, { allow: 'GET' })
+              res.end()
+              return
+            }
+            json(res, 200, { ok: true, path: DEBUG_FILE })
+          },
+        }),
+      'context-meter: handoff log route',
+    )
+
+    // 用资源管理器打开 debug.log 所在目录并选中该文件。
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_OPEN_LOG_PATH,
+          handler: (req, res) => {
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'POST' })
+              res.end()
+              return
+            }
+            try {
+              const child = spawn('explorer.exe', ['/select,' + DEBUG_FILE], {
+                detached: true,
+                stdio: 'ignore',
+                windowsHide: true,
+              })
+              child.unref()
+              json(res, 200, { ok: true, path: DEBUG_FILE })
+            } catch (error) {
+              json(res, 409, { ok: false, error: String((error && error.message) || error) })
+            }
+          },
+        }),
+      'context-meter: handoff open log route',
     )
 
     webCtx.effect(
