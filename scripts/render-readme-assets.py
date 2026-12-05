@@ -433,6 +433,45 @@ def render_how_it_works(out: Path):
     image.save(out, "PNG")
 
 
+
+def render_review(out: Path):
+    """A small, compact review sheet: language, current README, publish status."""
+    en = LANG == "en"
+    rows = [
+        (tr("语言", "Language"), "English + 简体中文" if not en else "English + 简体中文"),
+        (tr("README", "README"), tr("已按 REA 结构重写", "Rewritten in the REA layout")),
+        (tr("更新日志", "CHANGELOG"), tr("只有 R-v0.1.0 与 B-v0.2.0", "Only R-v0.1.0 and B-v0.2.0")),
+        (tr("版本日志", "Version log"), tr("本地保留，不入库", "Kept locally, not in the repo")),
+        (tr("Tag", "Tag"), "B-v0.2.0"),
+        (tr("发布", "Release"), tr("GitHub Pre-release 已发布", "GitHub Pre-release published")),
+        (tr("图片", "Images"), tr("中文与英文各一套", "Chinese and English sets")),
+        (tr("版本号", "Version"), "0.2.0（未变）" if not en else "0.2.0 (unchanged)"),
+    ]
+    width = 760 if en else 500
+    row_h = 34
+    top = 56
+    height = top + len(rows) * row_h + 24
+    image = Image.new("RGB", (width, height), BG)
+    draw = ImageDraw.Draw(image)
+    title_font, _ = fonts(15)
+    key_font, _ = fonts(13)
+    value_font, _ = fonts(13)
+    small_font, _ = fonts(11)
+
+    draw.text((24, 18), tr("B-v0.2.0 检查摘要", "B-v0.2.0 review summary"), font=title_font, fill=TEXT)
+    draw.line((0, 46, width, 46), fill=BORDER, width=1)
+
+    y = top
+    for key, value in rows:
+        draw.text((24, y), key, font=key_font, fill=MUTED)
+        draw.text((170, y), value, font=value_font, fill=TEXT)
+        y += row_h
+
+    draw.text((24, height - 20), tr("示意图 · 按实际项目状态绘制", "Illustration · drawn from the actual project state"),
+              font=small_font, fill=SUBTLE)
+    image.save(out, "PNG")
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -470,6 +509,12 @@ def main(argv: list[str] | None = None) -> int:
     render_backfill(out_dir / f"backfill{suffix}.png")
     render_handoff(out_dir / f"handoff{suffix}.png")
     render_how_it_works(out_dir / f"how-it-works{suffix}.png")
+    if out_dir.name == "Review":
+        render_review(out_dir / "review-zh.png")
+        review_lang = LANG
+        LANG = "en"
+        render_review(out_dir / "review-en.png")
+        LANG = review_lang
     print(f"rendered hero{suffix}.png, sidebar{suffix}.png, backfill{suffix}.png, handoff{suffix}.png, how-it-works{suffix}.png in {out_dir}")
     return 0
 
