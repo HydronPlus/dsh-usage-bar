@@ -1,7 +1,7 @@
 {
   "name": "dsh-usage-bar",
   "version": "0.2.0",
-  "description": "DSH 插件：会话顶部累计计费输入进度条 + 侧栏会话标题着色 + 标记停用 + /handoff 交接指令",
+  "description": "DSH plugin: a billed-input usage bar in the session header, sidebar session title tinting, and /handoff.",
   "type": "module",
   "main": "src/index.js",
   "exports": {

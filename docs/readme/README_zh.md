@@ -41,6 +41,16 @@
 
 本项目原名 ContextMeter，对外发布名 `dsh-usage-bar`。
 
+<img src="../assets/quickstart-actual.png" alt="实际 DSH 会话头部中的进度条" width="100%">
+
+<sub>实际截图，进度条位于「费用明细」右侧。</sub>
+
+## 支持的语言
+
+- 简体中文（zh-CN）——界面文案
+
+界面文案目前只有简体中文；README 提供简体中文与英文两份。
+
 ## 效果展示
 
 <img src="../assets/hero.png" alt="顶栏进度条四态：绿 25%、白 50%、黄 70%、红 92%" width="100%">
@@ -121,10 +131,6 @@ CONTEXT_METER_PROFILE_DIR=/path/to/profile node scripts/install-profile.mjs
 
 重启 DSH 后打开任意对话，进度条出现在会话头部「费用明细」右侧。
 
-<img src="../assets/quickstart-actual.png" alt="实际 DSH 会话头部中的进度条" width="100%">
-
-<sub>实际截图。</sub>
-
 ### 更新
 
 ```bash
@@ -187,10 +193,9 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 | 文档 | 内容 |
 | --- | --- |
-| [English](../../README.md) | 英文主 README |
 | [技术说明](../DETAIL.md) | 数据源与合并规则、host/client 两半、显示规则、DOM 着色、停用状态 |
 | [开发笔记](../Development.md) | 目录约定、离线冒烟、调试通道、易踩点、验证清单、发布步骤 |
-| [CHANGELOG](../../CHANGELOG.md) | 版本变更记录 |
+| [版本记录](../../CHANGELOG.md) | 各版本的变更记录 |
 
 ## 工作原理
 
@@ -252,7 +257,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 <details>
 <summary>查看回答</summary>
 
-不需要常驻。警告只在「自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据」时出现；点「统计历史Tokens」按真实进度扫描，完成后显示「完成」约 1 秒后自动消失。调试样式时可以直接在浏览器开发者工具里改 DOM，不必保留代码开关。
+不需要常驻。警告只在「自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据」时出现；点「统计历史Tokens」按真实进度扫描，完成后显示「完成」约 1 秒后自动消失。
 
 </details>
 

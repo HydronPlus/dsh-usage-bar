@@ -1,51 +1,82 @@
-# dsh-usage-bar: <A|B|R>-vX.Y.Z
-<版本名称>-<A|B|R>-vX.Y.Z
+# dsh-usage-bar: <B|R>-vX.Y.Z
 
-- 版本名称：<Alpha Release | Beta Release | Official Release>
-- 版本号：<A|B|R>-vX.Y.Z
-- 日期：YYYY-MM-DD
-- 完整逐版日志：本地 `Versions/`（不随仓库发布）
-- npm：https://www.npmjs.com/package/dsh-usage-bar
+**<Beta Release | Official Release> · YYYY-MM-DD**
 
-## 上次 Release → 本次 Release
+（一句话摘要，写明这一版最重要的变化。）
 
-<details open>
-<summary>v<上次 Release> → vX.Y.Z（默认显示）</summary>
+## English
 
-### 新增
+### Highlights
+
+（仅 Official Release 保留本节；Beta Release 删除。）
+
+- 一句话一条，写这一版最值得说的 2–4 个变化。
+
+### Addition
 
 - 一句话一条，按重要性从高到低。
 
-### 修复
+### Changed
 
 - 一句话一条。
 
-### 文档
+### Fixed
 
 - 一句话一条。
 
-</details>
+### Upgrade
 
-## 上次 Pre-release → 本次 Release
+```bash
+dsh plugin --profile <profile> add dsh-usage-bar@X.Y.Z
+```
+
+（写清要求与安装后注意事项。）
+
+### Known limitations
+
+- 这一版没解决的问题。
+
+---
+
+## 简体中文
 
 <details>
-<summary>Beta Release-v<上次 Pre-release> → Official Release-vX.Y.Z</summary>
+<summary>简体中文</summary>
+
+### 亮点
+
+（仅 Official Release 保留本节；与英文 Highlights 对应。）
 
 ### 新增
 
 - 一句话一条。
 
+### 变更
+
+- 一句话一条。
+
 ### 修复
 
 - 一句话一条。
 
-</details>
+### 升级
 
----
+```bash
+dsh plugin --profile <profile> add dsh-usage-bar@X.Y.Z
+```
+
+要求 DSH `>=0.2.0-rc.1`，安装后重启 DSH。
+
+### 已知限制
+
+- 这一版没解决的问题。
+
+</details>
 
 使用说明：
 
-- Official Release 版本保留两份 `<details>`，默认展开「上次 Release → 本次」；
-- Beta Release 版本只保留「上次发布（Official Release 或 Beta Release）→ 本次 Beta Release」一份；
-- 首次发布写「首个版本」，不写上一版；
-- 内容只合并「上一次同类发布到本次」的日志，不逐条贴 Alpha Release 版本。
+- 英文默认展开、放在最前；简体中文用 `<details>` 折叠；语言集合与 README 支持的语言一致。
+- Official Release 在英文/中文各加「Highlights / 亮点」；Beta Release 不加。
+- 英文小节名用 Addition，不用 Added。
+- 首次发布写「首个版本」，不写上一版。
+- 只写用户可感知的变更；测试、调试、内部流程不写进正文。

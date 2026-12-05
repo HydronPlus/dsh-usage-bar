@@ -6,7 +6,7 @@ From v0.1.0 to B-v0.2.0: the bar works without the optional data-source plugins,
 
 ## English
 
-### Added
+### Addition
 
 - **Self-collected usage** — the host listens to each `assistant/message` event and accumulates usage into `~/.dsh/storages/dsh-usage-bar/usage.json`. The bar keeps working without `dsh-cost-meter` or `billion-context`.
 - **History backfill** — for a conversation that predates the plugin, the banner's **统计历史Tokens** button scans that session's log and folds its history into the baseline. Progress is real, the scan can be cancelled, and the same conversation is not asked again.
@@ -41,7 +41,10 @@ Requires DSH `>=0.2.0-rc.1`; restart DSH after installing (a page refresh is not
 
 ---
 
-## 中文
+## 简体中文
+
+<details>
+<summary>简体中文</summary>
 
 ### 新增
 
@@ -75,3 +78,5 @@ dsh plugin --profile <profile> add dsh-usage-bar@0.2.0
 - 自采从插件启用时开始；回填只扫当前会话。
 - 侧栏着色依赖宿主 DOM，DSH 改版可能失效。
 - 顶栏百分比是「累计计费输入 / `window`」，不是上下文窗口占用率。
+
+</details>

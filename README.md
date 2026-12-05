@@ -41,6 +41,16 @@ Every source is a lower bound — `billion-context` only remembers sessions this
 
 The project was originally named ContextMeter; `dsh-usage-bar` is the public name.
 
+<img src="docs/assets/quickstart-actual.png" alt="Actual DSH header with the usage bar" width="100%">
+
+<sub>Actual screenshot from a running DSH session — the bar sits next to the billing entry.</sub>
+
+## Supported languages
+
+- Simplified Chinese (zh-CN) — the bar's interface text
+
+The interface strings are currently Simplified Chinese only; this README and the technical notes are written in English.
+
 ## Screenshots
 
 <img src="docs/assets/hero.png" alt="Header bar in four colour states: green 25%, white 50%, yellow 70%, red 92%" width="100%">
@@ -86,10 +96,6 @@ dsh plugin --profile <profile> add github:HydronPlus/dsh-usage-bar
 
 Restart DSH and open any conversation. The bar appears in the header next to the billing entry.
 
-<img src="docs/assets/quickstart-actual.png" alt="Actual DSH header with the usage bar" width="100%">
-
-<sub>Actual screenshot from a running DSH session.</sub>
-
 ### Update
 
 ```bash
@@ -118,10 +124,9 @@ Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, ope
 
 | Document | Contents |
 | --- | --- |
-| [简体中文](docs/readme/README_zh.md) | Full Chinese README, including local link installation and rollback |
 | [Technical notes](docs/DETAIL.md) | Data sources, host and client halves, DOM tinting, disable state |
 | [Development notes](docs/Development.md) | Directory layout, offline smoke test, debug channel, release steps |
-| [CHANGELOG](CHANGELOG.md) | Version history |
+| [Version history](CHANGELOG.md) | Published version history |
 | [Releases](https://github.com/HydronPlus/dsh-usage-bar/releases) | Published release notes |
 
 ## How it works
