@@ -104,15 +104,15 @@ window.__ModuleLoader__.load({
 [data-cm-off="1"] *{text-decoration:line-through !important}
 /* 交接弹窗：确认 / 执行中 / 成功 / 失败四态，横向居中、纵向贴着输入框或任务面板上沿。 */
 .__cm-hd{position:fixed;left:50%;transform:translateX(-50%);z-index:950;
-  width:min(520px,calc(100vw - 32px));display:flex;flex-direction:column;gap:10px;
-  padding:14px 18px;border-radius:10px;background:rgba(30,26,20,.97);
-  border:1px solid rgba(230,167,0,.5);color:#f0e6d2;font-size:13px;line-height:20px;
-  box-shadow:0 10px 32px rgba(0,0,0,.45);pointer-events:auto}
-.__cm-hd-line{text-align:center;white-space:normal}
-.__cm-hd-title{font-size:14px;font-weight:600;color:#ffd479}
+  width:min(200px,calc(100vw - 24px));display:flex;flex-direction:column;gap:6px;
+  padding:8px 10px;border-radius:8px;background:rgba(30,26,20,.97);
+  border:1px solid rgba(230,167,0,.5);color:#f0e6d2;font-size:12px;line-height:17px;
+  box-shadow:0 6px 18px rgba(0,0,0,.4);pointer-events:auto}
+.__cm-hd-line{text-align:center;white-space:normal;word-break:break-word}
+.__cm-hd-title{font-size:13px;font-weight:600;color:#ffd479}
 .__cm-hd-muted{color:rgba(240,230,210,.75)}
-.__cm-hd-actions{display:flex;justify-content:center;gap:12px;margin-top:2px}
-.__cm-hd-btn{padding:4px 20px;border-radius:6px;border:0;font:inherit;font-size:13px;
+.__cm-hd-actions{display:flex;justify-content:center;gap:8px}
+.__cm-hd-btn{padding:2px 12px;border-radius:5px;border:0;font:inherit;font-size:12px;
   cursor:pointer;color:#fff}
 .__cm-hd-btn-ok{background:#2ea043}
 .__cm-hd-btn-ok:hover{background:#3fb950}
@@ -639,7 +639,7 @@ window.__ModuleLoader__.load({
     function HandoffDialog(props) {
       const sessionId = props.sessionId
       const [ui, setUi] = React.useState(getHandoffUi(sessionId))
-      const [bottom, setBottom] = React.useState(160)
+      const [topY, setTopY] = React.useState(160)
       const [logPath, setLogPath] = React.useState('')
       const cardRef = React.useRef(null)
 
@@ -657,8 +657,13 @@ window.__ModuleLoader__.load({
       // 位置：贴着任务面板或输入框上沿；每 500ms 重测，窗口变化也重测。
       React.useEffect(() => {
         const measure = () => {
-          setBottom(measureHandoffAnchor())
+          const anchorTop = measureHandoffAnchor()
           const card = cardRef.current
+          const cardHeight = card ? card.getBoundingClientRect().height : 0
+          const nextTop =
+            handoffDialogTop(anchorTop, cardHeight) ||
+            Math.max(8, Math.round(window.innerHeight - 160 - cardHeight))
+          setTopY(nextTop)
           const composer =
             document.querySelector('[class*="composerBar"]') ||
             document.querySelector('[class*="composerSeat"]')
@@ -789,7 +794,7 @@ window.__ModuleLoader__.load({
       return ReactDOM.createPortal(
         h(
           'div',
-          { className: '__cm-hd', role: 'dialog', ref: cardRef, style: { bottom: bottom + 'px' } },
+          { className: '__cm-hd', role: 'dialog', ref: cardRef, style: { top: topY + 'px' } },
           lines,
           bar,
           actions.length ? h('div', { className: '__cm-hd-actions' }, actions) : null,
@@ -949,8 +954,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 让弹窗底边贴着「任务」面板或输入框的上沿：
-     * 任务面板展开时它在输入框上方，收起时退化为输入框上沿，量不到就回退 160px。
+     * 弹窗要贴住的上沿 Y：任务面板或输入框的顶部（取更靠上的一个），量不到返回 0。
      */
     function measureHandoffAnchor() {
       let top = 0
@@ -969,7 +973,15 @@ window.__ModuleLoader__.load({
       } catch {
         top = 0
       }
-      return top > 0 ? Math.max(120, Math.round(top - 8)) : 160
+      return top > 0 ? Math.round(top) : 0
+    }
+
+    /** 弹窗顶边：底边贴在上沿上方 6px。量不到锚点时返回 0，由调用方兜底。 */
+    function handoffDialogTop(anchorTop, cardHeight) {
+      const a = Number(anchorTop)
+      const h = Number(cardHeight) || 0
+      if (!Number.isFinite(a) || a <= 0) return 0
+      return Math.max(8, Math.round(a - h - 6))
     }
 
     let handoffReserveEl = null
@@ -1956,6 +1968,7 @@ window.__ModuleLoader__.load({
       handoffStepText,
       handoffCountdown,
       handoffReserveHeight,
+      handoffDialogTop,
       greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,

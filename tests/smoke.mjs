@@ -364,6 +364,9 @@ assert.equal(helpers.handoffCountdown(0), '此窗口将在（倒数 0s）后关�
 assert.equal(helpers.handoffReserveHeight(700, 800), 104)
 assert.equal(helpers.handoffReserveHeight(800, 800), 4)
 assert.equal(helpers.handoffReserveHeight(Number.NaN, 800), 0)
+assert.equal(helpers.handoffDialogTop(800, 120), 674)
+assert.equal(helpers.handoffDialogTop(0, 120), 0)
+assert.equal(helpers.handoffDialogTop(20, 120), 8)
 console.log('client ok: helpers clamp/zone/green/banner/progress/bootstrap/backfill')
 
 // 自采用量存储：纯累加、非法值忽略、落盘后可重新加载
