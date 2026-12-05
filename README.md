@@ -40,7 +40,7 @@ The bar and both numbers change colour by ratio: green up to 40%, white to 60%, 
 | Context window usage `contextTokens / contextWindow` | `billion-context` `/__bili/stats` |
 | Requests and folded blocks | The larger value of the available sources |
 
-Every source is a lower bound — `billion-context` only remembers sessions this process has seen, the `cost-meter` ledger is capped in length, and the self-sampled store only counts usage after this plugin was installed — so the merge takes the larger value and keeps a `source` field saying which ones were used. When `cost-meter` and `billion-context` are both absent, the plugin still records new usage from DSH's `assistant/message` events into `~/.dsh/storages/dsh-usage-bar/usage.json`, so the bar keeps working on its own (it starts empty and only counts new turns). If an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar（估算值）」warning above the chat; click「统计历史Tokens」to scan that session's log and fold its history into the baseline. Only the current session is scanned.
+Every source is a lower bound — `billion-context` only remembers sessions this process has seen, the `cost-meter` ledger is capped in length, and the self-sampled store only counts usage after this plugin was installed — so the merge takes the larger value and keeps a `source` field saying which ones were used. When `cost-meter` and `billion-context` are both absent, the plugin still records new usage from DSH's `assistant/message` events into `~/.dsh/storages/dsh-usage-bar/usage.json`, so the bar keeps working on its own (it starts empty and only counts new turns). If an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar」warning above the chat; click「统计历史Tokens」to scan that session's log and fold its history into the baseline. Only the current session is scanned.
 
 The project was originally named ContextMeter; `dsh-usage-bar` is the public name.
 
@@ -56,7 +56,7 @@ Session titles in the sidebar follow the same ratio. The last row shows the disa
 
 <img src="docs/assets/backfill.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
 
-When an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar（估算值）」warning with a「统计历史Tokens」button. The button scans that session's log and shows real scan progress; the history is folded into the baseline, the warning disappears, and the bar shows the total.
+When an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar」warning with a「统计历史Tokens」button. The button scans that session's log and shows a progress bar that keeps filling up to 100%; a「取消」button stops waiting while it runs. The completed bar stays for about 1.2 seconds, then the history is folded into the baseline, the warning disappears, and the bar shows the total.
 
 ## Quick start
 
@@ -128,7 +128,7 @@ The browser cannot call port 18787 directly — the stats service sends no CORS 
 
 ### Why does a brand-new conversation show `-- / 500M`?
 
-No source has a record until the first turn completes. The numbers appear after that turn. The denominator is `window` from `tint.json` (500M by default), and the empty label uses the same value. Without `cost-meter` / `billion-context`, the self-sampled store starts empty and only counts new turns; older conversations show the「dsh-usage-bar（估算值）」warning above the conversation area, with a button to backfill.
+No source has a record until the first turn completes. The numbers appear after that turn. The denominator is `window` from `tint.json` (500M by default), and the empty label uses the same value. Without `cost-meter` / `billion-context`, the self-sampled store starts empty and only counts new turns; older conversations show the「dsh-usage-bar」warning above the conversation area, with a button to backfill.
 
 ### Why do very old conversations still show `--`?
 

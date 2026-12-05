@@ -2,6 +2,17 @@
 
 本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
+## [0.1.6] — 2026-12-05
+
+### 新增
+
+- 回填进度条旁新增「取消」按钮：点击后停止等待并恢复「统计历史Tokens」，已经开始的 host 扫描在后台继续。
+
+### 修复
+
+- 修复点「统计历史Tokens」后进度条未填充就消失：完成态继续显示 100% 约 1.2 秒，并加本地平滑推进，后端扫描过快时也能看到进度。
+- 删除警告文案中的「（估算值）」，改为「dsh-usage-bar」。
+
 ## [0.1.5] — 2026-12-05
 
 ### 新增

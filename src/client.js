@@ -325,7 +325,7 @@ window.__ModuleLoader__.load({
       'billion-context': 'billion-context 实时统计',
     }
 
-    const WARN_TEXT = 'dsh-usage-bar（估算值）'
+    const WARN_TEXT = 'dsh-usage-bar'
     const BACKFILL_LABEL = '统计历史Tokens'
 
     // 调试开关：在 DevTools 执行 localStorage.setItem('cm-warn', 'always') 后刷新，
@@ -342,6 +342,16 @@ window.__ModuleLoader__.load({
     function progressText(ratio) {
       const pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)))
       return pct + '%'
+    }
+
+    /**
+     * 回填进度的展示值：真实进度优先；没有真实进度时缓慢爬向 90%，
+     * 避免后端扫描太快导致进度条一闪而过。
+     */
+    function advanceShownProgress(current, realPercent) {
+      const shown = Math.max(0, Math.min(100, Number(current) || 0))
+      const real = Math.max(0, Math.min(100, Number(realPercent) || 0))
+      return Math.min(100, Math.max(shown, real, Math.min(90, shown + 2)))
     }
 
     /**
@@ -381,6 +391,8 @@ window.__ModuleLoader__.load({
       const [refresh, setRefresh] = React.useState(0)
       const [backfill, setBackfill] = React.useState(null)
       const backfillTimer = React.useRef(0)
+      const [shownProgress, setShownProgress] = React.useState(0)
+      const progressTimer = React.useRef(0)
       const [bannerTopPx, setBannerTopPx] = React.useState(48)
 
       // 警告条挂在对话区上方：测量 View tab 行底部，窗口变化或布局重建时重算。
@@ -401,14 +413,23 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         setBackfill(null)
+        setShownProgress(0)
         if (backfillTimer.current) {
           window.clearInterval(backfillTimer.current)
           backfillTimer.current = 0
+        }
+        if (progressTimer.current) {
+          window.clearInterval(progressTimer.current)
+          progressTimer.current = 0
         }
         return () => {
           if (backfillTimer.current) {
             window.clearInterval(backfillTimer.current)
             backfillTimer.current = 0
+          }
+          if (progressTimer.current) {
+            window.clearInterval(progressTimer.current)
+            progressTimer.current = 0
           }
         }
       }, [sessionId])
@@ -490,15 +511,46 @@ window.__ModuleLoader__.load({
       const backfillRunning = Boolean(
         backfill && (backfill.status === 'starting' || backfill.status === 'running'),
       )
+      const backfillDone = Boolean(backfill && backfill.status === 'done')
+      const showProgress = backfillRunning || backfillDone
+
+      function clearProgressTimer() {
+        if (progressTimer.current) {
+          window.clearInterval(progressTimer.current)
+          progressTimer.current = 0
+        }
+      }
+
+      function stopProgress() {
+        clearProgressTimer()
+        setShownProgress(0)
+      }
+
+      // 后端的扫描进度可能一步从 0 跳到 1；这里用本地定时器把展示值缓慢推到 90%，
+      // 真实进度来了就覆盖，完成时再由 finishBackfill 拉满。
+      function startProgress() {
+        clearProgressTimer()
+        setShownProgress(0)
+        progressTimer.current = window.setInterval(() => {
+          setShownProgress((value) => advanceShownProgress(value, 0))
+        }, 100)
+      }
+
+      function cancelBackfill() {
+        stopProgress()
+        setBackfill(null)
+      }
 
       function finishBackfill(jobId) {
         if (backfillTimer.current) {
           window.clearInterval(backfillTimer.current)
           backfillTimer.current = 0
         }
+        clearProgressTimer()
+        setShownProgress(100)
         setBackfill({ status: 'done', progress: 1, jobId })
         setRefresh((n) => n + 1)
-        window.setTimeout(() => setBackfill(null), 600)
+        window.setTimeout(() => setBackfill(null), 1200)
       }
 
       function pollBackfill(jobId) {
@@ -516,6 +568,7 @@ window.__ModuleLoader__.load({
             } else if (body.status === 'error') {
               window.clearInterval(backfillTimer.current)
               backfillTimer.current = 0
+              stopProgress()
               setBackfill({ status: 'error', progress: 0, error: body.error || '回填失败' })
             } else {
               setBackfill({
@@ -523,10 +576,14 @@ window.__ModuleLoader__.load({
                 progress: Number(body.progress) || 0,
                 jobId,
               })
+              setShownProgress((value) =>
+                advanceShownProgress(value, (Number(body.progress) || 0) * 100),
+              )
             }
           } catch (err) {
             window.clearInterval(backfillTimer.current)
             backfillTimer.current = 0
+            stopProgress()
             setBackfill({ status: 'error', progress: 0, error: errorText(err) })
           }
         }, 300)
@@ -539,6 +596,7 @@ window.__ModuleLoader__.load({
           backfillTimer.current = 0
         }
         setBackfill({ status: 'starting', progress: 0 })
+        startProgress()
         fetch(BACKFILL_ROUTE, {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -558,7 +616,10 @@ window.__ModuleLoader__.load({
             })
             pollBackfill(body.jobId)
           })
-          .catch((err) => setBackfill({ status: 'error', progress: 0, error: errorText(err) }))
+          .catch((err) => {
+            stopProgress()
+            setBackfill({ status: 'error', progress: 0, error: errorText(err) })
+          })
       }
 
       const data = state.data
@@ -685,24 +746,39 @@ window.__ModuleLoader__.load({
                 },
                 h(WarnIcon, null),
                 h('span', { className: '__cm-banner-text' }, WARN_TEXT + '：当前统计只包含插件启用后新增的 tokens'),
-                backfillRunning
+                showProgress
                   ? h(
                       'span',
-                      { className: '__cm-progress', title: '正在扫描该对话的历史日志' },
-                      h('span', { className: '__cm-banner-text' }, '统计中'),
+                      {
+                        className: '__cm-progress',
+                        title: backfillDone ? '回填完成' : '正在扫描该对话的历史日志',
+                      },
+                      h('span', { className: '__cm-banner-text' }, backfillDone ? '完成' : '统计中'),
                       h(
                         'span',
                         { className: '__cm-progress-track' },
                         h('span', {
                           className: '__cm-progress-fill',
-                          style: { width: Math.round((Number(backfill.progress) || 0) * 100) + '%' },
+                          style: { width: Math.round(shownProgress) + '%' },
                         }),
                       ),
-                      h('span', { className: '__cm-progress-pct' }, progressText(backfill.progress)),
+                      h('span', { className: '__cm-progress-pct' }, progressText(shownProgress / 100)),
                     )
                   : null,
-                !backfillRunning
-                  ? h(
+                showProgress
+                  ? backfillRunning
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: '__cm-banner-btn',
+                          onClick: cancelBackfill,
+                          title: '停止等待这次回填（已开始的扫描会在后台继续）',
+                        },
+                        '取消',
+                      )
+                    : null
+                  : h(
                       'button',
                       {
                         type: 'button',
@@ -714,8 +790,7 @@ window.__ModuleLoader__.load({
                             : '扫描该对话历史，把此前的 tokens 补进累计',
                       },
                       backfill && backfill.status === 'error' ? '重试' : BACKFILL_LABEL,
-                    )
-                  : null,
+                    ),
               ),
               document.body,
             )
@@ -1328,6 +1403,7 @@ window.__ModuleLoader__.load({
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,
       progressText,
+      advanceShownProgress,
       bannerTop,
     }
     RowTint.derive = { sidOf, normId, paintRow }

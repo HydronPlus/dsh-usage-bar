@@ -40,7 +40,7 @@
 | 上下文窗口占用 `contextTokens / contextWindow` | billion-context `/__bili/stats` |
 | 轮次 `requests`、折叠块 `blocks` | 可用来源取较大值 |
 
-每个来源都只是下界：billion-context 只记得本进程见过的会话，cost-meter 账本有长度上限，自采只统计插件装上之后的用量。所以合并时取较大值，并保留 `source` 字段说明实际用了谁。cost-meter 和 billion-context 都没装时，插件仍会从 DSH 的 `assistant/message` 事件把新用量记到 `~/.dsh/storages/dsh-usage-bar/usage.json`，进度条可以独立工作（从空开始，只算新对话）。旧对话首次被自采到时，对话区上方会出现「dsh-usage-bar（估算值）」提示；点「统计历史Tokens」会扫描该会话日志、把历史用量补进基线，完成后提示消失、累计值显示为真实总量。回填只扫当前会话，不回溯全部会话。
+每个来源都只是下界：billion-context 只记得本进程见过的会话，cost-meter 账本有长度上限，自采只统计插件装上之后的用量。所以合并时取较大值，并保留 `source` 字段说明实际用了谁。cost-meter 和 billion-context 都没装时，插件仍会从 DSH 的 `assistant/message` 事件把新用量记到 `~/.dsh/storages/dsh-usage-bar/usage.json`，进度条可以独立工作（从空开始，只算新对话）。旧对话首次被自采到时，对话区上方会出现「dsh-usage-bar」提示；点「统计历史Tokens」会扫描该会话日志、把历史用量补进基线，完成后提示消失、累计值显示为真实总量。回填只扫当前会话，不回溯全部会话。
 
 本项目原名 ContextMeter，对外发布名 `dsh-usage-bar`。
 
@@ -54,9 +54,9 @@
 
 侧栏标题按同一比例着色。最后一行是停用状态：正文压暗、加删除线，结尾的 `#N` 保留原色。
 
-<img src="../assets/backfill.png" alt="「dsh-usage-bar（估算值）」警告、「统计历史Tokens」按钮与回填进度条" width="100%">
+<img src="../assets/backfill.png" alt="「dsh-usage-bar」警告、「统计历史Tokens」按钮与回填进度条" width="100%">
 
-旧对话没有自采历史时，对话区上方显示「dsh-usage-bar（估算值）」警告和「统计历史Tokens」按钮；点击后扫描该会话日志、显示真实扫描进度，完成后把历史补进基线、警告消失、累计值显示为真实总量。
+旧对话没有自采历史时，对话区上方显示「dsh-usage-bar」警告和「统计历史Tokens」按钮；点击后扫描该会话日志，进度条会持续填充到 100%，扫描中可点「取消」停止等待；完成后进度条停留约 1.2 秒，再把历史补进基线、警告消失、累计值显示为真实总量。
 
 ## 快速开始
 
@@ -199,7 +199,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 ### 全新对话为什么显示 `-- / 500M`？
 
-跑完第一轮之前所有来源都没有记录，跑完一轮后出现数字。分母是 `tint.json` 的 `window`（默认 500M），空态文案用同一个值。没装 cost-meter / billion-context 时，自采从空开始，只算装上之后的新对话；旧对话会在对话区上方显示「dsh-usage-bar（估算值）」，点「统计历史Tokens」可补算。
+跑完第一轮之前所有来源都没有记录，跑完一轮后出现数字。分母是 `tint.json` 的 `window`（默认 500M），空态文案用同一个值。没装 cost-meter / billion-context 时，自采从空开始，只算装上之后的新对话；旧对话会在对话区上方显示「dsh-usage-bar」，点「统计历史Tokens」可补算。
 
 ### 很老的对话为什么也一直显示 `--`？
 
