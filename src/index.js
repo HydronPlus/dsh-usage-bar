@@ -42,6 +42,8 @@ const HANDOFF_PERMISSION_PATH = '/context-meter/handoff-permission'
 const HANDOFF_DOC_PATH = '/context-meter/handoff-doc'
 /** 交接：旧对话的工作模式（agentPreset）读 / 写，新对话要继承它。 */
 const HANDOFF_AGENT_PRESET_PATH = '/context-meter/handoff-agent-preset'
+/** 交接词里「权限」只认这几个预设名，避免把 Markdown 格式当值。 */
+const PERMISSION_PRESETS = new Set(['read-only', 'workspace-write', 'danger-full-access', 'auto'])
 /** 左侧栏着色用：批量返回多个会话的上下文占用率。 */
 const CONTEXTS_PATH = '/context-meter/contexts'
 /** 旧对话历史回填：POST 建任务，GET 查进度。 */
@@ -329,6 +331,27 @@ async function applyAgentPreset(ctx, sessionId, preset) {
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
   return { ok: false, preset, reason: 'agent 未就绪' }
+}
+
+/** 清掉交接词里的 Markdown 格式与句读，只留值本身。 */
+function cleanHandoffValue(raw) {
+  return String(raw || '')
+    .replace(/[`*_~]/g, '')
+    .replace(/^[\s\-*>•]+/, '')
+    .replace(/[。．.：:，,；;]+$/g, '')
+    .trim()
+}
+
+/** 解析交接词里的权限与工作模式；权限不在白名单内时返回空串，让调用方回退。 */
+export function parseHandoffDoc(text) {
+  const source = String(text || '')
+  const permissionMatch = source.match(/执行 handoff 时的权限[:：]\s*(.+)/)
+  const presetMatch = source.match(/工作模式[:：]\s*(.+)/)
+  const permission = cleanHandoffValue(permissionMatch ? permissionMatch[1] : '')
+  return {
+    permission: PERMISSION_PRESETS.has(permission) ? permission : '',
+    agentPreset: cleanHandoffValue(presetMatch ? presetMatch[1] : ''),
+  }
 }
 
 /** 把交接流程的每一步写进 debug.log，方便事后复盘。 */
@@ -809,13 +832,8 @@ export function apply(ctx) {
               json(res, 404, { ok: false, error: String((err && err.message) || err) })
               return
             }
-            const permission = text.match(/执行 handoff 时的权限[:：]\s*(.+)/)
-            const agentPreset = text.match(/工作模式[:：]\s*(.+)/)
-            json(res, 200, {
-              ok: true,
-              permission: permission ? permission[1].trim() : '',
-              agentPreset: agentPreset ? agentPreset[1].trim() : '',
-            })
+            const doc = parseHandoffDoc(text)
+            json(res, 200, { ok: true, permission: doc.permission, agentPreset: doc.agentPreset })
           },
         }),
       'context-meter: handoff doc route',

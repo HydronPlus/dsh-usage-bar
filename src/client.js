@@ -34,6 +34,8 @@ window.__ModuleLoader__.load({
     const HANDOFF_PERMISSION_ROUTE = '/context-meter/handoff-permission'
     /** 交接：读 / 写旧对话的工作模式（agentPreset），新对话要继承。 */
     const HANDOFF_AGENT_PRESET_ROUTE = '/context-meter/handoff-agent-preset'
+    /** 交接词里的权限值只认白名单，防 Markdown 格式被当成预设名。 */
+    const PERMISSION_PRESETS = ['read-only', 'workspace-write', 'danger-full-access', 'auto']
     /** 交接：读回交接词里写的权限与工作模式。 */
     const HANDOFF_DOC_ROUTE = '/context-meter/handoff-doc'
     const BACKFILL_ROUTE = '/context-meter/backfill'
@@ -306,6 +308,16 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    /** 把交接词里的权限值清洗成合法预设名；不在白名单内返回空串。 */
+    function normalizePreset(value) {
+      const cleaned = String(value || '')
+        .replace(/[`*_~]/g, '')
+        .replace(/^[\s\-*>•]+/, '')
+        .replace(/[。．.：:，,；;]+$/g, '')
+        .trim()
+      return PERMISSION_PRESETS.includes(cleaned) ? cleaned : ''
+    }
+
     /** 从 host 读会话的工作模式；读不到返回空串。 */
     async function readAgentPreset(sessionId) {
       try {
@@ -343,8 +355,8 @@ window.__ModuleLoader__.load({
         '1. 正文用中文，Markdown 格式；第一行写成「# 工作交接：<本次对话的标题>」。',
         '2. 至少包含：当前任务与目标、已完成的工作、修改过的文件（写完整绝对路径）、关键决策与原因、未完成事项与下一步、需要注意的约定或风险。',
         '3. 额外注明：下一个对话应继承的工作模式（标准 / PTC 计划 / 创造等；没有特别指定就写「与当前对话一致」）、项目的工作目录（绝对路径）、GitHub 与 npm 上的发布状态、当前版本号。',
-        '4. 额外注明：执行 handoff 时的权限：' + (origPreset || 'unknown') + '。',
-        '5. 额外注明：工作模式：' + (agentPreset || 'standard') + '。',
+        '4. 额外注明：执行 handoff 时的权限：' + (origPreset || 'unknown') + '（值只写预设名本身，不要加粗、引号或句号）。',
+        '5. 额外注明：工作模式：' + (agentPreset || 'standard') + '（值只写模式名本身，不要加粗、引号或句号）。',
         '6. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。',
         '7. 如果目标目录还不存在，请先创建。',
         '8. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：<完整路径>',
@@ -475,7 +487,11 @@ window.__ModuleLoader__.load({
 
         // 收尾：权限按交接词里写的来（读不到就沿用执行 handoff 时的权限），计划回轻量。
         const doc = await readHandoffDoc(filePath)
-        const finalPreset = (doc && doc.permission) || origPreset || 'workspace-write'
+        const docPreset = normalizePreset(doc && doc.permission)
+        if (doc && doc.permission && !docPreset) {
+          reportHandoffFailure('permission-parse', String(doc.permission).slice(0, 80))
+        }
+        const finalPreset = docPreset || normalizePreset(origPreset) || 'workspace-write'
         const permOk = await setPermissionPreset(newId, finalPreset, 6000)
         const planOk = await setPlanTierClient(newId, 'light')
         if (!permOk || !planOk) setBannerNotice('交接收尾未完成，详见 debug.log')
@@ -1516,6 +1532,7 @@ window.__ModuleLoader__.load({
       buildBootstrapPrompt,
       buildWritePrompt,
       agentPresetOfSnapshot,
+      normalizePreset,
       greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,

@@ -347,6 +347,10 @@ assert.equal(
 )
 assert.equal(helpers.agentPresetOfSnapshot({ a: { agentPreset: 'standard' } }, 'a'), 'standard', '应兼容旧的顶层字段')
 assert.equal(helpers.agentPresetOfSnapshot({}, 'a'), '', '读不到时返回空串')
+// 交接词里的权限值可能带格式，收尾前必须清洗成合法预设名
+assert.equal(helpers.normalizePreset('**danger-full-access**。'), 'danger-full-access', '应清洗加粗与句号')
+assert.equal(helpers.normalizePreset('`read-only`'), 'read-only', '应清洗反引号')
+assert.equal(helpers.normalizePreset('随便写的'), '', '未知值应返回空串')
 assert.equal(helpers.warnText(), 'dsh-usage-bar', '顶栏警告文案')
 assert.equal(helpers.backfillLabel(), '统计历史Tokens', '回填按钮文案')
 assert.equal(helpers.progressText(0.456), '46%', '回填进度应按百分比取整')
@@ -493,7 +497,8 @@ try {
 }
 
 // host 启动日志：重启 DSH 后 debug.log 末尾应能看到加载版本，排查「host 还是旧版」用。
-const { bootLog } = await import('../src/index.js')
+// 交接词解析：模型写出的值可能带 Markdown 加粗或句号，必须清洗成合法预设名
+const { bootLog, parseHandoffDoc } = await import('../src/index.js')
 const { readFileSync } = await import('node:fs')
 const bootDir = await mkdtemp(joinPath(tmpdir(), 'dsh-usage-boot-'))
 try {
@@ -504,6 +509,14 @@ try {
   assert.match(line, /"kind":"boot"/)
   assert.match(line, /"version":"\d+\.\d+\.\d+"/, 'boot 日志应带插件版本号')
   assert.match(line, /handoff-plan/, 'boot 日志应列出交接路由')
+  const bold = parseHandoffDoc(
+    '- 4. 额外注明：执行 handoff 时的权限：**danger-full-access**。\n- 5. 额外注明：工作模式：**cordis**。',
+  )
+  assert.equal(bold.permission, 'danger-full-access', '交接词权限应去掉 Markdown 加粗与句号')
+  assert.equal(bold.agentPreset, 'cordis', '交接词工作模式应去掉 Markdown 加粗')
+  const quoted = parseHandoffDoc('执行 handoff 时的权限：`read-only`')
+  assert.equal(quoted.permission, 'read-only', '交接词权限应去掉反引号')
+  assert.equal(parseHandoffDoc('执行 handoff 时的权限：随便写的').permission, '', '未知权限值应返回空串')
 } finally {
   await rm(bootDir, { recursive: true, force: true })
 }
