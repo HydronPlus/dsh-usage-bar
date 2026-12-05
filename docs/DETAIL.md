@@ -32,7 +32,7 @@
 
 ### 自采用量（兜底）
 
-`~/.dsh/storages/dsh-usage-bar/usage.json`。host 监听 DSH 的 `session/event`，取 `assistant/message` 的 `data.usage`（`inputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens`），按 sessionId 累加；500ms 防抖，原子写（tmp + rename），落盘失败只记 `lastError`，不影响查询。它只统计插件装上之后产生的用量，不回溯历史；`toInputTokens = input + cacheRead`，与账本口径一致。cost-meter 和 billion-context 都不可用时，这一源让进度条仍有数字。旧对话首次被自采到时，stats 返回 `migration.needed`，对话区上方显示「dsh-usage-bar」警告（自采缺历史且没有外部数据时显示，回填中显示真实进度）；点「统计历史Tokens」调用 `POST /context-meter/backfill`，host 扫描该会话日志、把历史累加进基线并置 `historyApplied=true`；扫描中按钮变为「取消」（只停止等待，后台扫描继续），完成后进度条约 1.5 秒补满、再停留约 1 秒，随后警告消失。
+`~/.dsh/storages/dsh-usage-bar/usage.json`。host 监听 DSH 的 `session/event`，取 `assistant/message` 的 `data.usage`（`inputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens`），按 sessionId 累加；500ms 防抖，原子写（tmp + rename），落盘失败只记 `lastError`，不影响查询。它只统计插件装上之后产生的用量，不回溯历史；`toInputTokens = input + cacheRead`，与账本口径一致。cost-meter 和 billion-context 都不可用时，这一源让进度条仍有数字。旧对话首次被自采到时，stats 返回 `migration.needed`，对话区上方显示「dsh-usage-bar」警告（自采缺历史且没有外部数据时显示，回填中显示真实进度）；点「统计历史Tokens」调用 `POST /context-meter/backfill`，host 扫描该会话日志、把历史累加进基线并置 `historyApplied=true`；扫描中进度条持续填充，填充期间始终显示「统计中」和「取消」（取消只停止等待，后台扫描继续），走到 100% 才显示「完成」；完成阶段按固定 25%/秒从当前值补满，随后警告消失。
 
 ### 合并
 

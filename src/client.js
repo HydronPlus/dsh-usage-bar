@@ -355,14 +355,13 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 完成动画：扫描结束后不瞬间拉满，而是用固定时长把展示值从当前值线性补到 100%。
-     * 这样即使后端一秒内扫完，用户也能看清进度条走完。
+     * 完成动画：从当前展示值按固定速度（25%/秒）走到 100%，
+     * 与前面本地慢爬的速度接近，避免后段突然加速。
      */
-    function finishProgressAt(from, elapsedMs, durationMs) {
+    function finishProgressAt(from, elapsedMs) {
       const start = Math.max(0, Math.min(100, Number(from) || 0))
-      const total = Math.max(1, Number(durationMs) || 1500)
-      const t = Math.max(0, Math.min(1, (Number(elapsedMs) || 0) / total))
-      return Math.round(start + (100 - start) * t)
+      const elapsed = Math.max(0, Number(elapsedMs) || 0)
+      return Math.round(Math.min(100, start + (elapsed / 1000) * 25))
     }
 
     /**
@@ -403,6 +402,7 @@ window.__ModuleLoader__.load({
       const [backfill, setBackfill] = React.useState(null)
       const backfillTimer = React.useRef(0)
       const [shownProgress, setShownProgress] = React.useState(0)
+      const [finishing, setFinishing] = React.useState(false)
       const shownRef = React.useRef(0)
       const progressTimer = React.useRef(0)
       const hideTimer = React.useRef(0)
@@ -433,6 +433,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         setBackfill(null)
+        setFinishing(false)
         updateShown(0)
         if (backfillTimer.current) {
           window.clearInterval(backfillTimer.current)
@@ -541,6 +542,8 @@ window.__ModuleLoader__.load({
       )
       const backfillDone = Boolean(backfill && backfill.status === 'done')
       const showProgress = backfillRunning || backfillDone
+      // 完成动画期间仍算「进行中」：状态文字保持「统计中」，「取消」按钮不消失。
+      const inProgress = backfillRunning || finishing
 
       function clearProgressTimer() {
         if (progressTimer.current) {
@@ -569,6 +572,7 @@ window.__ModuleLoader__.load({
       }
 
       function cancelBackfill() {
+        setFinishing(false)
         stopProgress()
         setBackfill(null)
       }
@@ -583,17 +587,19 @@ window.__ModuleLoader__.load({
           window.clearTimeout(hideTimer.current)
           hideTimer.current = 0
         }
+        setFinishing(true)
         setBackfill({ status: 'done', progress: 1, jobId })
         setRefresh((n) => n + 1)
 
-        // 扫描往往几百毫秒就结束；用 1.5 秒把展示值补到 100%，再停留 1 秒才消失。
+        // 扫描往往几百毫秒就结束；按固定速度补到 100%，再停留 1 秒才消失。
         const from = shownRef.current
         const startedAt = Date.now()
         progressTimer.current = window.setInterval(() => {
-          const value = finishProgressAt(from, Date.now() - startedAt, 1500)
+          const value = finishProgressAt(from, Date.now() - startedAt)
           updateShown(value)
           if (value >= 100) {
             clearProgressTimer()
+            setFinishing(false)
             hideTimer.current = window.setTimeout(() => {
               hideTimer.current = 0
               setBackfill(null)
@@ -800,9 +806,9 @@ window.__ModuleLoader__.load({
                       'span',
                       {
                         className: '__cm-progress',
-                        title: backfillDone ? '回填完成' : '正在扫描该对话的历史日志',
+                        title: inProgress ? '正在扫描该对话的历史日志' : '回填完成',
                       },
-                      h('span', { className: '__cm-banner-text' }, backfillDone ? '完成' : '统计中'),
+                      h('span', { className: '__cm-banner-text' }, inProgress ? '统计中' : '完成'),
                       h(
                         'span',
                         { className: '__cm-progress-track' },
@@ -815,7 +821,7 @@ window.__ModuleLoader__.load({
                     )
                   : null,
                 showProgress
-                  ? backfillRunning
+                  ? inProgress
                     ? h(
                         'button',
                         {

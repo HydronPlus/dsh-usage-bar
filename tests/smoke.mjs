@@ -338,12 +338,12 @@ assert.equal(helpers.advanceShownProgress(NaN, NaN), 2, '非法输入按 0 处�
 assert.equal(helpers.bannerTop(0), 48, '量不到 tab 行时回退 48px')
 assert.equal(helpers.bannerTop(52), 62, '警告条应在 tab 行下方 10px')
 assert.equal(helpers.bannerTop(undefined), 48, '非数字回落 48px')
-assert.equal(helpers.finishProgressAt(0, 0, 1500), 0, '完成动画起点')
-assert.equal(helpers.finishProgressAt(0, 750, 1500), 50, '完成动画中点')
-assert.equal(helpers.finishProgressAt(50, 750, 1500), 75, '完成动画应从当前值补起')
-assert.equal(helpers.finishProgressAt(50, 1500, 1500), 100, '完成动画终点')
-assert.equal(helpers.finishProgressAt(80, 9999, 1500), 100, '超过时长应钳制在 100')
-assert.equal(helpers.finishProgressAt(NaN, NaN, 1500), 0, '非法输入按 0 处理')
+assert.equal(helpers.finishProgressAt(0, 0), 0, '完成动画起点')
+assert.equal(helpers.finishProgressAt(0, 1000), 25, '完成动画 1 秒走 25%')
+assert.equal(helpers.finishProgressAt(10, 1000), 35, '完成动画应从当前值补起')
+assert.equal(helpers.finishProgressAt(50, 2000), 100, '完成动画 2 秒补满')
+assert.equal(helpers.finishProgressAt(80, 9999), 100, '超出应钳制在 100')
+assert.equal(helpers.finishProgressAt(NaN, NaN), 0, '非法输入按 0 处理')
 console.log('client ok: helpers clamp/zone/green/banner/progress/finish/bootstrap/backfill')
 
 // 自采用量存储：纯累加、非法值忽略、落盘后可重新加载

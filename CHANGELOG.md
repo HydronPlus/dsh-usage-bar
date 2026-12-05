@@ -2,6 +2,17 @@
 
 本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
+## [0.1.8] — 2026-12-05
+
+### 修复
+
+- 回填过程中不再提前显示「完成」：进度条填充期间始终显示「统计中」和「取消」，走到 100% 才显示「完成」。
+- 完成阶段改为固定 25%/秒 从当前值补满，与前面慢爬速度一致，不再突然加速。
+
+### 文档
+
+- README、中文 README、DETAIL 补充「填充期间始终显示统计中与取消，到 100% 才显示完成」。
+
 ## [0.1.7] — 2026-12-05
 
 ### 修复
