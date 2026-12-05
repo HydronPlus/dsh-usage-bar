@@ -142,6 +142,10 @@ The plugin registers at `conversation.session.header.actions` with order 2. If t
 
 The UI strings are hard-coded Chinese; `locale/*.json` is only used by the plugin manager. Localizing the bar is tracked as future work.
 
+### How do I keep the yellow warning visible?
+
+By default it only appears for an old conversation with no `cost-meter` / `billion-context` data, the first time the plugin samples it. To test the layout, run `localStorage.setItem('cm-warn', 'always')` in DevTools and wait for the next stats refresh (up to 4 seconds); `localStorage.removeItem('cm-warn')` restores the default.
+
 ## License
 
 [MIT](LICENSE)

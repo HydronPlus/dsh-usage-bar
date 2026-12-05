@@ -217,6 +217,10 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 着色依赖 DOM 结构，宿主改版后行容器 class 可能变化。先看项目根的 `debug.log`：每个会话首次着色时会写入 pct、阈值和命中的元素数量。
 
+### 怎么让黄色警告始终显示？
+
+正常逻辑是「只在没有外部数据、且是旧对话第一次被自采时」才出现。测试样式时可以在浏览器 DevTools 执行 `localStorage.setItem('cm-warn', 'always')`，等下一次 stats 刷新（最多 4 秒）警告就会常驻；执行 `localStorage.removeItem('cm-warn')` 恢复。
+
 ## 许可证
 
 [MIT](../../LICENSE)

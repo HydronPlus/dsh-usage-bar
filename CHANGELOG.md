@@ -2,6 +2,13 @@
 
 本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
+## [0.1.4] — 2026-12-05
+
+### 新增
+
+- 调试开关：在浏览器 DevTools 执行 `localStorage.setItem('cm-warn', 'always')`，黄色警告会在有外部数据时也常驻显示；`removeItem('cm-warn')` 恢复默认条件显示。
+- 中英文 FAQ 补充该开关的用法。
+
 ## [0.1.3] — 2026-12-05
 
 ### 变更

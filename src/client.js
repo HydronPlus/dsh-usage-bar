@@ -328,6 +328,17 @@ window.__ModuleLoader__.load({
     const WARN_TEXT = 'dsh-usage-bar（估算值）'
     const BACKFILL_LABEL = '统计历史Tokens'
 
+    // 调试开关：在 DevTools 执行 localStorage.setItem('cm-warn', 'always') 后刷新，
+    // 即使有外部数据也常驻显示警告，方便观察样式；removeItem 后恢复条件显示。
+    function warnAlways() {
+      try {
+        if (window.__CM_WARN_ALWAYS__) return true
+        return Boolean(window.localStorage) && window.localStorage.getItem('cm-warn') === 'always'
+      } catch {
+        return false
+      }
+    }
+
     function progressText(ratio) {
       const pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)))
       return pct + '%'
@@ -554,7 +565,9 @@ window.__ModuleLoader__.load({
       // 只有自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据时才提示。
       const migration = state.meta && state.meta.migration
       const showWarn =
-        state.status === 'ok' && Boolean(sessionId) && Boolean(migration && migration.needed)
+        state.status === 'ok' &&
+        Boolean(sessionId) &&
+        (warnAlways() || Boolean(migration && migration.needed))
       if (state.status !== 'ok' || !data) {
         const reasons = {
           'no-session-id': '拿不到本会话 id',
