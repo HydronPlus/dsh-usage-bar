@@ -56,7 +56,7 @@ Session titles in the sidebar follow the same ratio. The last row shows the disa
 
 <img src="docs/assets/backfill.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
 
-When an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar（估算值）」warning with a「统计历史Tokens」button. The button scans that session's log, folds its history into the baseline, and the warning disappears. The button now shows real scan progress and the warning disappears when the backfill completes.
+When an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar（估算值）」warning with a「统计历史Tokens」button. The button scans that session's log and shows real scan progress; the history is folded into the baseline, the warning disappears, and the bar shows the total.
 
 ## Quick start
 
