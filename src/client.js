@@ -28,6 +28,8 @@ window.__ModuleLoader__.load({
     const POLL_MS = 4000
     const ROUTE = '/context-meter/stats'
     const HANDOFF_ROUTE = '/context-meter/handoff'
+    /** 交接：让 host 端给新对话设置计划模式与权限（新对话刚建、还没有用户操作时）。 */
+    const HANDOFF_TARGET_ROUTE = '/context-meter/handoff-target'
     const BACKFILL_ROUTE = '/context-meter/backfill'
     /** 交接请求轮询间隔。 */
     const HANDOFF_POLL_MS = 1500
@@ -82,6 +84,10 @@ window.__ModuleLoader__.load({
 .__cm-off:hover{opacity:1;background:rgba(128,128,128,.2)}
 .__cm-off-on{opacity:.95;color:#c9a227}
 .__cm-off-on:hover{opacity:1;color:#e0b62e}
+/* 停用行：由 paintRow 在会话行根元素上写 data-cm-off 属性驱动，整行压暗并划线。
+   不用内联样式，避免输出中 React 重建标题节点时被覆盖。 */
+[data-cm-off="1"]{opacity:.6}
+[data-cm-off="1"] span,[data-cm-off="1"] p{text-decoration:line-through !important}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
 `
 
@@ -186,6 +192,55 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    /**
+     * 等新对话完成第一次输出：先等到 running=true，再等到 running=false。
+     * 用于「首次输出结束后」再改名、把权限收紧到工作区内。
+     */
+    async function waitFirstReply(ctx, sessionId, timeoutMs) {
+      const sessions = ctx.get('sessions')
+      let ref = null
+      try {
+        ref = sessions.retain(sessionId, { source: 'controllerOperation' })
+        const binding = ref && ref.ready ? await ref.ready : ref
+        if (!binding || !binding.session) return false
+        const deadline = Date.now() + timeoutMs
+        let started = false
+        while (Date.now() < deadline) {
+          await sleep(500)
+          let snap = null
+          try {
+            snap = binding.session.getSnapshot()
+          } catch {
+            return false
+          }
+          if (!snap) return false
+          if (snap.running) started = true
+          if (started && !snap.running && snap.awaitingFirstTurn !== true) return true
+        }
+        return false
+      } catch {
+        return false
+      } finally {
+        if (ref && typeof ref.release === 'function') ref.release()
+      }
+    }
+
+    /** 让 host 端给新对话套初始目标：phase=initial 给完全权限、phase=after-first 收紧到工作区内。 */
+    async function setHandoffTarget(sessionId, phase) {
+      try {
+        const res = await fetch(HANDOFF_TARGET_ROUTE, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ sessionId, phase }),
+        })
+        const body = await res.json()
+        return body && body.ok ? body : null
+      } catch {
+        return null
+      }
+    }
+
     function buildWritePrompt(filePath) {
       return [
         '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：',
@@ -194,13 +249,14 @@ window.__ModuleLoader__.load({
         '要求：',
         '1. 正文用中文，Markdown 格式；第一行写成「# 工作交接：<本次对话的标题>」。',
         '2. 至少包含：当前任务与目标、已完成的工作、修改过的文件（写完整绝对路径）、关键决策与原因、未完成事项与下一步、需要注意的约定或风险。',
-        '3. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。',
-        '4. 如果目标目录还不存在，请先创建。',
-        '5. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：<完整路径>',
+        '3. 额外注明：下一个对话应继承的工作模式（标准 / PTC 计划 / 创造等；没有特别指定就写「与当前对话一致」）、项目的工作目录（绝对路径）、GitHub 与 npm 上的发布状态、当前版本号。',
+        '4. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。',
+        '5. 如果目标目录还不存在，请先创建。',
+        '6. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：<完整路径>',
       ].join('\n')
     }
 
-    function buildBootstrapPrompt(filePath, cwd, globalAgents) {
+    function buildBootstrapPrompt(filePath, cwd, globalAgents, newTitle, agentPreset) {
       const lines = [
         '这是一个从上一个对话接续的新对话。请先读取下面这些文件，了解当前状态，再开始工作：',
         '1. ' + (globalAgents || '~/.dsh/AGENTS.md'),
@@ -214,6 +270,10 @@ window.__ModuleLoader__.load({
       lines.push('交接文件（上一个对话的工作总结）：')
       lines.push(filePath)
       lines.push('')
+      if (newTitle) lines.push('你的会话标题将由系统命名为「' + newTitle + '」。')
+      if (agentPreset) lines.push('继承的工作模式：' + agentPreset + '（没有特别说明就与上一个对话保持一致）。')
+      lines.push('读完并完成交接工作后，请删除交接文件；如果你判断删除不合适，可以保留并说明原因。')
+      lines.push('')
       lines.push('读完后用两三句话概括你理解的当前状态和下一步，然后等我的指令。')
       return lines.join('\n')
     }
@@ -221,22 +281,26 @@ window.__ModuleLoader__.load({
     /**
      * 执行一次交接请求。
      *   kind === 'file'  只让模型写交接文件；
-     *   kind === 'full'  写完之后新建「原名 #N」对话，并在新对话草稿里预填读取清单。
+     *   kind === 'full'  写完之后自动新建「原名 #N」对话并把读取清单直接发过去：
+     *                    新对话初始为完全权限、计划关闭；首次输出结束后再收紧到工作区内并改名。
      */
     async function runHandoff(ctx, sessionId, kind) {
       const sessions = ctx.get('sessions')
       const ui = ctx.get('uiWorkspace')
       const title = readTitle(ctx, sessionId)
       let cwd = ''
+      let agentPreset = ''
       try {
         const row = sessions.list.getSnapshot().byId[sessionId]
         cwd = (row && row.cwd) || ''
+        agentPreset = (row && row.agentPreset) || ''
       } catch {
         cwd = ''
       }
 
       const dir = (cwd ? cwd.replace(/[\\/]+$/, '') + '/' : '') + 'Handoff'
       const filePath = dir + '/handoff-' + formatStamp(new Date()) + '.md'
+      const wanted = nextTitle(title)
 
       await withBinding(ctx, sessionId, async (binding) => {
         await binding.session.prompt([{ type: 'text', text: buildWritePrompt(filePath) }], 'queue')
@@ -247,15 +311,51 @@ window.__ModuleLoader__.load({
       await waitIdle(ctx, sessionId, 300000)
 
       const before = new Set(sessions.list.getSnapshot().ids || [])
-      ui.startSession(undefined, {
-        prompt: buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents),
-        whenDraftExists: 'replace',
-      })
+      let newId = ''
+      try {
+        ui.startSession(undefined, {})
+        newId = await waitNewSession(ctx, before, 15000)
+      } catch {
+        newId = ''
+      }
 
-      const newId = await waitNewSession(ctx, before, 10000)
-      if (!newId) return
+      if (!newId) {
+        // 退路：老方案，只把读取清单放进草稿，需要用户手动回车。
+        try {
+          ui.startSession(undefined, {
+            prompt: buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset),
+            whenDraftExists: 'replace',
+          })
+        } catch {
+          // 建会话失败时不再重试
+        }
+        return
+      }
 
-      const wanted = nextTitle(title)
+      const target = await setHandoffTarget(newId, 'initial')
+      if (!target || target.applied === false) {
+        console.warn('[context-meter] handoff target (initial) 未完全应用', target)
+      }
+
+      const bootstrap = buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset)
+      try {
+        await withBinding(ctx, newId, async (binding) => {
+          await binding.session.prompt([{ type: 'text', text: bootstrap }], 'queue')
+        })
+      } catch (err) {
+        console.warn('[context-meter] handoff 发送失败', err)
+        return
+      }
+
+      try {
+        if (typeof ui.openSession === 'function') ui.openSession(newId)
+      } catch {
+        // 切不过去也不影响新对话继续跑
+      }
+
+      await waitFirstReply(ctx, newId, 900000)
+      await setHandoffTarget(newId, 'after-first')
+
       try {
         await withBinding(ctx, newId, async (binding) => {
           await binding.session.rename(wanted)
@@ -977,104 +1077,8 @@ window.__ModuleLoader__.load({
       el.style.setProperty('color', color, 'important')
     }
 
-    // ---- 「标记停用」的删除线 ----------------------------------------
-    //
-    // 需求：标题整条加删除线，但结尾的 "#N" 编号不划、只跟着变灰。
-    // 不改 React 管理的文本节点结构（宿主重渲染会打乱 fiber），
-    // 改用 background 渐变画线，再用 calc(100% - Npx) 把编号那截收回来，
-    // N 由 canvas 按标题元素的实际字体量出来。
 
-    /** 画过删除线/压暗的元素 -> 需要还原的 style 属性名。 */
-    const struckElements = new Map()
 
-    /** 把改过的属性名记到元素上，取消停用时逐个还原。 */
-    function recordStyle(el, props) {
-      const prev = struckElements.get(el)
-      if (!prev) {
-        struckElements.set(el, props.slice())
-        return
-      }
-      const merged = prev.slice()
-      for (const p of props) {
-        if (merged.indexOf(p) < 0) merged.push(p)
-      }
-      struckElements.set(el, merged)
-    }
-
-    /**
-     * 停用状态的「压暗」：直接把颜色乘一个系数，而不是用 filter。
-     * 用 color 是为了让编号那一截可以完全不压暗——filter 会作用整个元素。
-     */
-    function darkenRgb(color, factor) {
-      const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(String(color || ''))
-      if (!m) return null
-      const to = (v) => Math.max(0, Math.min(255, Math.round(Number(v) * factor)))
-      return 'rgb(' + to(m[1]) + ',' + to(m[2]) + ',' + to(m[3]) + ')'
-    }
-
-    function dimNow(el) {
-      const dim = darkenRgb(window.getComputedStyle(el).color, 0.62)
-      if (dim) setTint(el, dim)
-    }
-
-    // ---- 编号 "#N" 保持原样 ------------------------------------------
-    //
-    // 需求：停用时正文压暗 + 加删除线，但结尾的 "#N" 保持原色、不划线。
-    // 正文和编号原本在同一个文本节点里，没法分别设样式，所以在停用期间
-    // 把标题临时拆成两个 span：.__cm-body（正文）和 .__cm-idx（编号）。
-    // 取消停用时再合并回一个文本节点。
-    // 这层 DOM 改动每轮都会自愈：React 重建标题后，下一个 tick 重新拆。
-
-    const IDX_CLASS = '__cm-idx'
-    const BODY_CLASS = '__cm-body'
-
-    function unsplitTitles(root) {
-      const nodes = root.querySelectorAll('.' + IDX_CLASS)
-      for (const idx of nodes) {
-        const parent = idx.parentElement
-        if (!parent) continue
-        parent.textContent = parent.textContent || ''
-      }
-    }
-
-    /** 把 "xxx #1" 拆成两个 span；不含编号则返回 null。 */
-    function splitTitle(el) {
-      try {
-        const text = el.textContent || ''
-        const m = /^(.*?)(\s*#\d+)\s*$/.exec(text)
-        if (!m || !String(m[1] || '').trim()) return null
-
-        el.textContent = ''
-        const body = document.createElement('span')
-        body.className = BODY_CLASS
-        body.textContent = m[1]
-        const idx = document.createElement('span')
-        idx.className = IDX_CLASS
-        idx.textContent = m[2]
-        el.appendChild(body)
-        el.appendChild(idx)
-        return { body, idx }
-      } catch {
-        return null
-      }
-    }
-
-    function strike(el) {
-      el.style.setProperty('text-decoration', 'line-through', 'important')
-      recordStyle(el, ['text-decoration'])
-    }
-
-    function clearStrikesUnder(root) {
-      for (const [el, props] of struckElements) {
-        if (!el.isConnected) {
-          struckElements.delete(el)
-          continue
-        }
-        if (!root.contains(el)) continue
-        for (const p of props) el.style.removeProperty(p)
-        struckElements.delete(el)
-      }
-    }
 
     /** 行内的相对时间/状态文本，不上色。 */
     const TIME_RE = /^\d+\s*(秒|分钟|小时|天|周|个月|年)$|^(刚刚|今天|昨天|前天)$/
@@ -1138,37 +1142,18 @@ window.__ModuleLoader__.load({
       }
       if (!target) return null
 
-      // 先还原本行所有曾上色的元素，保证是「从干净状态重画」
-      // 拆过的标题也先合并回去，避免每轮重复拆
-      unsplitTitles(target)
+      // 先还原本行所有曾上色的元素，保证是「从干净状态重画」。
       clearUnder(target)
-      clearStrikesUnder(target)
 
-      // 停用状态：正文压暗 + 删除线；编号 "#N" 保持原色、不压暗、不划线。
+      // 停用状态：整行压暗 + 删除线。用行根元素上的 data-cm-off 属性驱动 CSS，
+      // 不写标题节点的内联样式——会话输出中 React 会高频重建标题节点，
+      // 内联样式会被覆盖，表现为「输出中点按钮没反应、结束后才恢复」。
+      // data-* 属性不在 React 的 diff 范围内，重渲染不会把它删掉。
       if (disabled) {
-        const offHits = leavesOf(target)
-        const baseColor =
-          pct >= tintConfig.danger
-            ? tintConfig.dangerColor
-            : pct >= tintConfig.warn
-              ? tintConfig.warnColor
-              : ''
-        for (const item of offHits) {
-          const parts = splitTitle(item)
-          if (parts) {
-            if (baseColor) setTint(parts.body, baseColor)
-            dimNow(parts.body)
-            strike(parts.body)
-            // 编号保持原样
-            if (baseColor) setTint(parts.idx, baseColor)
-          } else {
-            if (baseColor) setTint(item, baseColor)
-            dimNow(item)
-            strike(item)
-          }
-        }
-        return { pct, hits: offHits.length, disabled: true, color: baseColor || 'inherit' }
+        target.setAttribute('data-cm-off', '1')
+        return { pct, hits: 0, disabled: true, color: 'inherit' }
       }
+      target.removeAttribute('data-cm-off')
 
       if (!(pct >= tintConfig.warn)) {
         return { pct, hits: 0, cleared: true }
@@ -1328,7 +1313,7 @@ window.__ModuleLoader__.load({
           title: label,
           'aria-label': label,
           'aria-pressed': on ? 'true' : 'false',
-          'data-cm-off': sid,
+          'data-cm-sid': sid,
           onClick: (e) => {
             e.preventDefault()
             e.stopPropagation()

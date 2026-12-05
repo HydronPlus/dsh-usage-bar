@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// 版本日志工具：生成 Versions/<版本名称>/<A|B|R>-vX.Y.Z.md，或校验版本一致性。
+// 版本日志工具：生成 Versions/<分区>/<版本名称>/<A|B|R>-vX.Y.Z.md，或校验版本一致性，或打印可复制的日志正文。
+// 版本日志按工作区分区，与私有仓库 HydronPlus/Version-logs 的目录结构一致：
+//   Versions/Dev/Dsh-Plugin-Create/Projects/dsh-usage-bar/
 // 用法：
-//   node scripts/version.mjs new A 0.1.2   （A/B/R 是参数简称；目录用全称，版本名称默认填全称，可手工改）
+//   node scripts/version.mjs new A 0.2.3    （A/B/R 是参数简称；目录用全称）
+//   node scripts/version.mjs log A 0.2.3    （不写文件，直接打印填好版本号的日志正文）
 //   node scripts/version.mjs check
 // 只读写 Versions/ 与读取 package.json，不执行 git、不发布。
 
@@ -10,7 +13,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSIONS_DIR = join(ROOT, 'Versions');
+const VERSIONS_ROOT = join(ROOT, 'Versions');
+/** 版本日志在私有仓库里的分区目录，与主仓库 Versions/ 下的相对路径一致。 */
+const PROJECT_SUBDIR =
+  process.env.CM_VERSIONS_SUBDIR || join('Dev', 'Dsh-Plugin-Create', 'Projects', 'dsh-usage-bar');
+const VERSIONS_DIR = join(VERSIONS_ROOT, PROJECT_SUBDIR);
 const PACKAGE_FILE = join(ROOT, 'package.json');
 const KINDS = ['A', 'B', 'R'];
 const KIND_LABEL = {
@@ -88,15 +95,22 @@ function previousLabel(current) {
   return prev ? label(prev) : '无（启用规范前的历史见 CHANGELOG）';
 }
 
+function templatePath() {
+  const local = join(VERSIONS_DIR, '_template.md');
+  if (existsSync(local)) return local;
+  const legacy = join(VERSIONS_ROOT, '_template.md');
+  if (existsSync(legacy)) return legacy;
+  fail('找不到 _template.md');
+}
+
 function renderTemplate(kind, version) {
-  const templatePath = join(VERSIONS_DIR, '_template.md');
-  if (!existsSync(templatePath)) fail('找不到 Versions/_template.md');
+  const tpl = templatePath();
   const previous = previousLabel({ kind, version, name: `${kind}-v${version}.md` });
   const versionLabel = `${kind}-v${version}`;
   const nameLabel = `${KIND_LABEL[kind]}-${versionLabel}`;
   const tag = kind === 'A' ? '—（Alpha Release 版本留空）' : `v${version}`;
   const release = kind === 'A' ? '—（Alpha Release 版本留空）' : '待发布';
-  return readFileSync(templatePath, 'utf8')
+  return readFileSync(tpl, 'utf8')
     .replaceAll('# dsh-usage-bar: <A|B|R>-vX.Y.Z', `# dsh-usage-bar: ${versionLabel}`)
     .replaceAll('<版本名称>-<A|B|R>-vX.Y.Z', nameLabel)
     .replaceAll('- 版本名称：<Alpha Release | Beta Release | Official Release>', `- 版本名称：${KIND_LABEL[kind]}`)
@@ -118,7 +132,15 @@ function commandNew(args) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, renderTemplate(kind, version), 'utf8');
   console.log(`[version] 已生成 ${file}`);
-  console.log('[version] 下一步：填写「相较上一版的修改」和版本名称，同步 package.json 的 version，再按发布流程打 tag。');
+  console.log('[version] 下一步：填写「相较上一版的修改」，同步 package.json 的 version，再按发布流程打 tag。');
+}
+
+/** 不写文件，直接打印填好版本号的日志正文，方便复制到 Version-logs 仓库。 */
+function commandLog(args) {
+  const [kind, version] = args;
+  if (!KINDS.includes(kind)) fail(`类型必须是 A / B / R，收到：${kind || '空'}`);
+  if (!parseVersion(version || '')) fail(`版本号必须是 X.Y.Z（不带前缀），收到：${version || '空'}`);
+  console.log(renderTemplate(kind, version));
 }
 
 function commandCheck() {
@@ -170,5 +192,6 @@ function commandCheck() {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === 'new') commandNew(rest);
+else if (command === 'log') commandLog(rest);
 else if (command === 'check') commandCheck();
-else fail('用法：node scripts/version.mjs new <A|B|R> <X.Y.Z> | check');
+else fail('用法：node scripts/version.mjs new <A|B|R> <X.Y.Z> | log <A|B|R> <X.Y.Z> | check');

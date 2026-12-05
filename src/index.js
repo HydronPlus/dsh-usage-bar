@@ -34,6 +34,8 @@ const ROUTE_PATH = '/context-meter/stats'
 /** 全局 AGENTS 的真实路径，交给浏览器端拼交接引导词，避免在 client 里写死用户名。 */
 const GLOBAL_AGENTS_FILE = join(homedir(), '.dsh', 'AGENTS.md')
 const HANDOFF_PATH = '/context-meter/handoff'
+/** 交接：给新对话设置计划模式与权限（/handoff 自动化流程的一部分）。 */
+const HANDOFF_TARGET_PATH = '/context-meter/handoff-target'
 /** 左侧栏着色用：批量返回多个会话的上下文占用率。 */
 const CONTEXTS_PATH = '/context-meter/contexts'
 /** 旧对话历史回填：POST 建任务，GET 查进度。 */
@@ -223,6 +225,53 @@ function backfillErrorText(code) {
   if (code === 'TOO_LARGE') return '会话日志超过 200MB，暂不支持回填'
   if (code === 'READ_FAILED') return '读取会话日志失败'
   return '回填失败：' + (code || '未知错误')
+}
+
+/** 中文预设名 → 内部预设名；找不到就返回空串，调用方降级不阻塞。 */
+function matchPermissionPreset(catalog, keyword) {
+  const list = catalog && Array.isArray(catalog.options) ? catalog.options : []
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue
+    const label = String(item.label || item.title || item.name || item.value || '')
+    if (label.indexOf(keyword) >= 0) return String(item.name || item.value || item.id || item.key || '')
+  }
+  return ''
+}
+
+/**
+ * 给新对话套初始目标：计划关闭 + 权限预设。
+ * phase=initial 用「完全权限」，phase=after-first 收紧到「工作区内」。
+ * 任何一步失败都只记录原因，不抛错（交接本身不能被权限设置卡死）。
+ */
+function applyHandoffTarget(ctx, agent, sessionId, phase) {
+  const result = { ok: true, phase, planMode: '', permission: '', applied: false }
+  const agentRef = agent || { id: sessionId }
+  try {
+    result.planMode = String(ctx.get('planMode').set(agentRef, false) || '')
+  } catch (err) {
+    result.planMode = 'error:' + String((err && err.message) || err)
+  }
+  try {
+    const presets = ctx.get('permissionPresets')
+    const catalog = presets.catalog()
+    const session = ctx.get('sessions').get(sessionId)
+    if (!session) {
+      result.permission = 'missing-session'
+    } else {
+      const want = phase === 'initial' ? '完全权限' : '工作区内'
+      const name = matchPermissionPreset(catalog, want)
+      if (!name) {
+        result.permission = 'no-preset:' + want
+      } else {
+        presets.set(session, name)
+        result.permission = name
+        result.applied = true
+      }
+    }
+  } catch (err) {
+    result.permission = 'error:' + String((err && err.message) || err)
+  }
+  return result
 }
 
 /**
@@ -531,6 +580,56 @@ export function apply(ctx) {
           },
         }),
       'context-meter: handoff route',
+    )
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: HANDOFF_TARGET_PATH,
+          handler: async (req, res) => {
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'POST' })
+              res.end()
+              return
+            }
+            let raw = ''
+            try {
+              const chunks = []
+              let size = 0
+              for await (const chunk of req) {
+                chunks.push(chunk)
+                size += chunk.length
+                if (size > 16 * 1024) break
+              }
+              raw = Buffer.concat(chunks).toString('utf8')
+            } catch {
+              raw = ''
+            }
+            let body = {}
+            try {
+              body = JSON.parse(raw || '{}')
+            } catch {
+              body = {}
+            }
+            const sessionId = String(body.sessionId || '')
+            const phase = String(body.phase || '')
+            if (!sessionId || (phase !== 'initial' && phase !== 'after-first')) {
+              json(res, 400, { ok: false, error: 'sessionId 与 phase（initial / after-first）必填' })
+              return
+            }
+            let agent = null
+            try {
+              const agents = ctx.get('agents')
+              agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : null
+            } catch {
+              agent = null
+            }
+            const result = applyHandoffTarget(ctx, agent, sessionId, phase)
+            json(res, 200, { ...result, sessionId })
+          },
+        }),
+      'context-meter: handoff target route',
     )
 
     webCtx.effect(

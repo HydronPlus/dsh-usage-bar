@@ -72,6 +72,13 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 
 只跑前两步不算验证完成——渲染层是 DOM hack，必须实际加载看过。
 
+## 版本与发布约定
+
+- 修改仓库时，如果开工前已经说明版本、之后没有再次说明版本，默认在 A（本地迭代版本）上把 Z 位 +1：这次 A-0.2.2 改完是 A-0.2.3，以此类推；A 只是本地版本，不发布。
+- 每次版本更新后，自动同步版本日志（Version-logs 对应目录与本地 `Versions/`），不需要用户再提醒。
+- 上传到 GitHub 发布页的文档（README、CHANGELOG、`docs/releases/*`、Release 正文等），除「版本历史」和「更新日志」外不要改；确认必须改时，先说明改什么、影响哪里，写进计划、经用户批准后再改。
+- 没有特殊说明时，用户说「发布到 GitHub」也同时发布 npm（B/R 版本；A 不发）。
+
 ## 发布
 
 版本分级（A/B/R）、版本日志、`Pre-release/`/`Release/` 快照与 Release notes，按 `C:\Agents Workspace\Shared\Standards\Versioning.md` 执行。
