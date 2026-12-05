@@ -43,19 +43,19 @@ The project was originally named ContextMeter; `dsh-usage-bar` is the public nam
 
 ## Screenshots
 
-<img src="docs/assets/hero.en.png" alt="Header bar in four colour states: green 25%, white 50%, yellow 70%, red 92%" width="100%">
+<img src="docs/assets/hero.png" alt="Header bar in four colour states: green 25%, white 50%, yellow 70%, red 92%" width="100%">
 
 <sub>Illustration only; the actual UI may differ.</sub>
 
 The header bar changes colour with the cumulative billed input ratio: green below 40%, white to 60%, yellow from `warn`, red from `danger`. The hatched warning zones move with the thresholds, and the green band shows green hatching on the part not yet covered by the fill.
 
-<img src="docs/assets/sidebar.en.png" alt="Sidebar session row with the ∅ disable button, in normal and disabled states" width="100%">
+<img src="docs/assets/sidebar.png" alt="Sidebar session row with the ∅ disable button, in normal and disabled states" width="100%">
 
 <sub>Illustration only; the actual UI may differ.</sub>
 
 The ∅ button on the right of a session title toggles the disabled look: the title dims and gets a strikethrough. Title colouring by ratio is described above.
 
-<img src="docs/assets/backfill.en.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
+<img src="docs/assets/backfill.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
 
 <sub>Illustration only; the actual UI may differ.</sub>
 
@@ -110,7 +110,7 @@ Hovering a session reveals a ∅ button left of the `…` menu. Clicking it dims
 
 Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, opens a new conversation and pre-fills its draft; `/handoff-file` only writes the file.
 
-<img src="docs/assets/handoff.en.png" alt="Slash command menu with handoff and handoff-file highlighted" width="100%">
+<img src="docs/assets/handoff.png" alt="Slash command menu with handoff and handoff-file highlighted" width="100%">
 
 <sub>Illustration only; the actual UI may differ.</sub>
 
@@ -126,7 +126,7 @@ Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, ope
 
 ## How it works
 
-<img src="docs/assets/how-it-works.en.png" alt="How the browser, host and data sources connect" width="100%">
+<img src="docs/assets/how-it-works.png" alt="How the browser, host and data sources connect" width="100%">
 
 <sub>Illustration only; the actual UI may differ.</sub>
 

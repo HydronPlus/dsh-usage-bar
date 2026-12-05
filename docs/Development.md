@@ -9,7 +9,7 @@ src/          插件代码（host 入口 index.js、client 入口 client.js、li
 tests/        离线冒烟测试
 scripts/      开发、安装与版本日志工具
 docs/         设计文档与本文件
-Versions/     版本日志（A/B/R，本地维护，不进 Git / npm）
+Versions/     版本日志（A/B/R，独立私有仓库 HydronPlus/dsh-usage-bar-versions，不进主仓库 / npm）
 Pre-release/  B 版本冻结快照（不进 git）
 Release/      R 版本冻结快照（不进 git）
 memory/       本机私有笔记（不进 git）
@@ -87,7 +87,7 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 
 1. 写版本日志：`node scripts/version.mjs new B 0.2.0`（或 `R 1.0.0`），填「相较上一版的修改」和版本名称；命令里的 `A` / `B` / `R` 是脚本参数简称，日志目录用全称（`Versions/Beta Release/`），标题两行（`dsh-usage-bar: B-v0.2.0` + 版本名称 `-B-v0.2.0`）。
 2. 改 `package.json.version` 为纯 `X.Y.Z`，commit。
-3. 打 tag、推送：`git tag B-v0.2.0`（B 用 `B-`、R 用 `R-` 前缀，version 号本身仍是 `0.2.0`）、`git push origin main B-v0.2.0`；`Versions/` 已在 `.gitignore` 里，不会推送。
+3. 打 tag、推送：`git tag B-v0.2.0`（B 用 `B-`、R 用 `R-` 前缀，version 号本身仍是 `0.2.0`）、`git push origin main B-v0.2.0`；`Versions/` 已在 `.gitignore` 里，不会进主仓库；版本日志单独在 `Versions/` 内 commit 并 push 到私有仓库。
 4. 冻结快照到 `Pre-release/B-v0.2.0/{source,dist}` 或 `Release/R-v1.0.0/{source,dist}`；`source` 用 `git archive`，`dist` 用 `npm pack` 的 tgz。
 5. GitHub Release 标题两行：`dsh-usage-bar: B-v0.2.0` + `Beta Release-B-v0.2.0`（勾 Pre-release），或 `dsh-usage-bar: R-v1.0.0` + `Official Release-R-v1.0.0`（勾 Latest）；notes 从 `docs/releases/_template.md` 生成，**英文在前、中文在后**，Official Release 的英文/中文两份都放 `<details>` 并默认折叠「上次 Release → 本次」。GitHub 自动附 Source code 两个文件，无需手动上传。
 6. 需要 npm 时发布：`npm publish --registry=https://registry.npmjs.org`；A 不发 npm。
