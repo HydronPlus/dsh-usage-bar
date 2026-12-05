@@ -567,7 +567,7 @@ window.__ModuleLoader__.load({
       const showWarn =
         state.status === 'ok' &&
         Boolean(sessionId) &&
-        (warnAlways() || Boolean(migration && migration.needed))
+        (warnAlways() || tintConfig.forceWarn || Boolean(migration && migration.needed))
       if (state.status !== 'ok' || !data) {
         const reasons = {
           'no-session-id': '拿不到本会话 id',
@@ -800,6 +800,7 @@ window.__ModuleLoader__.load({
       window: DEFAULT_WINDOW,
       warnColor: '#e6a700',
       dangerColor: '#e5534b',
+      forceWarn: false,
     }
 
     /** 全量会话用量缓存：normalize 后的 id -> 会话摘要。 */
@@ -1402,6 +1403,7 @@ window.__ModuleLoader__.load({
               }
               if (isHexColor(body.warnColor)) tintConfig.warnColor = body.warnColor
               if (isHexColor(body.dangerColor)) tintConfig.dangerColor = body.dangerColor
+              tintConfig.forceWarn = body.forceWarn === true
             } catch {
               // 拉不到就沿用当前阈值
             }

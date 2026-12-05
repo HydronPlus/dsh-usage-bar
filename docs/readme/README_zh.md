@@ -219,7 +219,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 ### 怎么让黄色警告始终显示？
 
-正常逻辑是「只在没有外部数据、且是旧对话第一次被自采时」才出现。测试样式时可以在浏览器 DevTools 执行 `localStorage.setItem('cm-warn', 'always')`，等下一次 stats 刷新（最多 4 秒）警告就会常驻；执行 `localStorage.removeItem('cm-warn')` 恢复。
+测试样式时在 `tint.json` 里加 `"forceWarn": true`，客户端 5 秒内生效，重启也不会丢。也可以临时在 DevTools 执行 `localStorage.setItem('cm-warn', 'always')`，但它只对当前页面来源有效，DSH 端口变化后就失效。
 
 ## 许可证
 

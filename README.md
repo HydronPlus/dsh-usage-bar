@@ -144,7 +144,7 @@ The UI strings are hard-coded Chinese; `locale/*.json` is only used by the plugi
 
 ### How do I keep the yellow warning visible?
 
-By default it only appears for an old conversation with no `cost-meter` / `billion-context` data, the first time the plugin samples it. To test the layout, run `localStorage.setItem('cm-warn', 'always')` in DevTools and wait for the next stats refresh (up to 4 seconds); `localStorage.removeItem('cm-warn')` restores the default.
+For layout testing, set `"forceWarn": true` in `tint.json`; the client picks it up within 5 seconds and it survives restarts. Alternatively run `localStorage.setItem('cm-warn', 'always')` in DevTools — that only works for the current origin, so it is lost when the GUI port changes.
 
 ## License
 
