@@ -1,0 +1,29 @@
+# 依赖与构建产物
+node_modules/
+dist/
+temp/
+build/
+
+# 运行时数据（插件自己写出来的，不入库）
+debug.log
+disabled.json
+tint.json
+!tint.example.json
+
+# 本机私有内容
+memory/
+resource/
+*.bak
+
+# 环境与密钥
+.env
+.env.*
+*.pem
+*.key
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

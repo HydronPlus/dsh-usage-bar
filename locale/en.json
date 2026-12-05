@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Cumulative Input Meter",
+    "description": "Shows this session's cumulative billed input tokens (0→500M) in the session header.",
+    "detail": "docs/DETAIL.md"
+  }
+}

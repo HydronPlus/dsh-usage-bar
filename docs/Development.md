@@ -1,0 +1,70 @@
+# 开发笔记
+
+给改这个插件的自己看：结构、调试通道、常见故障。
+
+## 目录约定
+
+```
+src/          插件代码（host 入口 index.js、client 入口 client.js、lib/ 数据层）
+tests/        离线冒烟测试
+scripts/      开发与安装工具
+docs/         设计文档与本文件
+memory/       本机私有笔记（不进 git）
+resource/     本机备份（不进 git）
+```
+
+运行时数据写在**项目根**，不进仓库：
+
+| 文件 | 谁写 | 内容 |
+|---|---|---|
+| `debug.log` | host（`POST /context-meter/debug`） | 浏览器端上报的 DOM 探测与着色结果 |
+| `disabled.json` | host | 「标记停用」状态 |
+| `tint.json` | 人手动改 | 着色阈值，5 秒生效 |
+
+`tint.example.json` 是入库的模板，真实 `tint.json` 被 gitignore。
+
+## 离线冒烟
+
+```bash
+node tests/smoke.mjs
+```
+
+它不启动 DSH，而是伪造 `ctx`（`inject` / `effect` / `webServer.register` / `commands.register`）和 `window.__ModuleLoader__`，把所有注册项抓下来做断言：
+
+- host 侧：注册了哪些路由、命令，stats 路由的 GET/POST 行为，账本能读出多少
+- client 侧：注册了哪些槽位、order 是多少、`nextTitle` 的六组用例
+
+改动任何注册逻辑后先跑它——比重启 DSH 快得多。
+
+## 调试通道
+
+浏览器端拿不到 devtools 时，用 `POST /context-meter/debug` 把信息写到 `debug.log`：
+
+```js
+sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
+```
+
+目前有两类记录：
+
+- `kind: 'row-probe'`：侧栏行槽位第一次挂载时，上报 props 的 key 列表和向上 10 层的 DOM 链（用来确认行容器 class、props 里有没有 sessionId）
+- `kind: 'tint'`：每个会话第一次着色时上报取值与命中元素数
+
+排查流程：先看 `debug.log` 有没有 `tint` 记录 → 有记录但没变色说明找到了行但没找到标题叶子元素 → 没有记录说明 tick 没跑或 sid 没解析出来。
+
+## 几处容易踩的地方
+
+- **profile 的 package.json 不能带 BOM**，否则 DSH 进入恢复模式。Node 写文件用 `'utf8'`，PowerShell 的 `Out-File` 会加 BOM。
+- **槽位 order 决定顺序**，但只在同一容器内有效。按钮用 `order: -1` 抢到「…」左侧，依赖二者同容器。
+- **侧栏没有标题槽位**，着色只能操作 DOM。行容器 class 含 `sessionRow`，用 `closest` 定位；宿主改版后这里最先失效。
+- **停用状态的标题拆分**会临时改 DOM，每轮 tick 先合并再重拆，属于自愈式 hack。
+- **billion-context 的 18787 端口**只在它运行时可用；读不到就退化为只用 cost-meter 账本，不要当成致命错误。
+
+## 验证清单
+
+改完后至少跑：
+
+1. `node --check src/index.js`、`node --check src/client.js`
+2. `node tests/smoke.mjs` 输出 `SMOKE PASS`
+3. 重启 DSH，确认顶栏进度条有数字、侧栏颜色出现、`/` 菜单里有两条命令
+
+只跑前两步不算验证完成——渲染层是 DOM hack，必须实际加载看过。

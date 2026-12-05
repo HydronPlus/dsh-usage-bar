@@ -1,0 +1,46 @@
+{
+  "name": "dsh-context-meter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH 插件：会话顶部累计计费输入进度条 + 侧栏会话标题着色 + 标记停用 + /handoff 交接指令",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./src/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "src/",
+    "locale/",
+    "docs/",
+    "icon.svg",
+    "cordis.patch.yml",
+    "tint.example.json"
+  ],
+  "scripts": {
+    "test": "node tests/smoke.mjs",
+    "install-profile": "node scripts/install-profile.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "token-usage",
+    "context-meter"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
