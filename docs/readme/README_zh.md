@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../docs/assets/logo.svg" alt="dsh-usage-bar logo" width="96">
+<img src="../../docs/assets/logo.svg" alt="dsh-usage-bar logo" width="125">
 
 # dsh-usage-bar
 
@@ -27,6 +27,10 @@
 
 在 DSH 会话头部那一行（`Create #1` / `标准模式` / `费用明细` 同一行）显示一条常驻进度条，排在「费用明细」之后、「x 个子智能体」之前，显示累计输入、配置的上限和比例。
 
+<img src="../assets/quickstart-actual.png" alt="实际 DSH 会话头部中的进度条" width="100%">
+
+<sub>实际截图，进度条位于「费用明细」右侧。</sub>
+
 进度条本体颜色按比例变化：0–40% 绿、40–60% 白、从 `warn` 阈值起黄、从 `danger` 阈值起红（默认 60% / 80%），两个数字同色。轨道上的黄、红斜纹警示区也跟随 `warn` / `danger` 阈值移动；达到 `tint.json` 里配置的 `window`（默认 500M）后进度条按 100% 填满并保持红色。绿色档（0–40%）里尚未被填充条覆盖的部分显示绿色斜纹，填充条本身保持实心。
 
 它统计的是**累计计费输入**——这个会话到目前一共发送过多少输入 token，含每轮重发的系统提示、工具 schema、全部历史，**不是**上下文窗口占用率。
@@ -40,10 +44,6 @@
 每个来源都只是下界：billion-context 只记得本进程见过的会话，cost-meter 账本有长度上限，自采只统计插件装上之后的用量。所以合并时取较大值，并保留 `source` 字段说明实际用了谁。cost-meter 和 billion-context 都没装时，插件仍会从 DSH 的 `assistant/message` 事件把新用量记到 `~/.dsh/storages/dsh-usage-bar/usage.json`，进度条可以独立工作（从空开始，只算新对话）。旧对话首次被自采到时，对话区上方会出现「dsh-usage-bar」提示；点「统计历史Tokens」会扫描该会话日志、把历史用量补进基线，完成后提示消失、累计值显示为真实总量。回填只扫当前会话，不回溯全部会话。
 
 本项目原名 ContextMeter，对外发布名 `dsh-usage-bar`。
-
-<img src="../assets/quickstart-actual.png" alt="实际 DSH 会话头部中的进度条" width="100%">
-
-<sub>实际截图，进度条位于「费用明细」右侧。</sub>
 
 ## 支持的语言
 
@@ -196,6 +196,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 | [技术说明](../DETAIL.md) | 数据源与合并规则、host/client 两半、显示规则、DOM 着色、停用状态 |
 | [开发笔记](../Development.md) | 目录约定、离线冒烟、调试通道、易踩点、验证清单、发布步骤 |
 | [版本记录](../../CHANGELOG.md) | 各版本的变更记录 |
+| [发布记录](https://github.com/HydronPlus/dsh-usage-bar/releases) | 已发布的发布说明 |
 
 ## 工作原理
 

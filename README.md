@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" alt="dsh-usage-bar logo" width="96">
+<img src="docs/assets/logo.svg" alt="dsh-usage-bar logo" width="125">
 
 # dsh-usage-bar
 

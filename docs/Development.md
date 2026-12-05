@@ -89,7 +89,7 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 2. 改 `package.json.version` 为纯 `X.Y.Z`，commit。
 3. 打 tag、推送：`git tag B-v0.2.0`（B 用 `B-`、R 用 `R-` 前缀，version 号本身仍是 `0.2.0`）、`git push origin main B-v0.2.0`；`Versions/` 已在 `.gitignore` 里，不会进主仓库；版本日志单独在 `Versions/` 内 commit 并 push 到 `Version-logs` 仓库的 `Dev/Dsh-Plugin-Create/Projects/dsh-usage-bar/` 目录。
 4. 冻结快照到 `Pre-release/B-v0.2.0/{source,dist}` 或 `Release/R-v1.0.0/{source,dist}`；`source` 用 `git archive`，`dist` 用 `npm pack` 的 tgz。
-5. GitHub Release 标题两行：`dsh-usage-bar: B-v0.2.0` + `Beta Release-B-v0.2.0`（勾 Pre-release），或 `dsh-usage-bar: R-v1.0.0` + `Official Release-R-v1.0.0`（勾 Latest）；notes 从 `docs/releases/_template.md` 生成：**英文默认展开放最前，简体中文用 `<details>` 折叠**；Official Release 额外加「Highlights / 亮点」，英文小节名用 `Addition`。改过的 notes 用 `gh release edit <tag> --notes-file docs/releases/<tag>.md` 更新，不重发 npm、不移动 tag。GitHub 自动附 Source code 两个文件，无需手动上传。
+5. GitHub Release 标题两行：`dsh-usage-bar: B-v0.2.0` + `Beta Release-B-v0.2.0`（勾 Pre-release），或 `dsh-usage-bar: R-v1.0.0` + `Official Release-R-v1.0.0`（勾 Latest）；notes 从 `docs/releases/_template.md` 生成：**英文用 `<details open>` 默认展开放最前，简体中文用 `<details>` 折叠**；Official Release 额外加「Highlights / 亮点」，英文小节名用 `Addition`。改过的 notes 用 `gh release edit <tag> --notes-file docs/releases/<tag>.md` 更新，不重发 npm、不移动 tag。GitHub 自动附 Source code 两个文件，无需手动上传。
 6. 需要 npm 时发布：`npm publish --registry=https://registry.npmjs.org`；A 不发 npm。
 7. 发布后实测 `npm view dsh-usage-bar version` 与 `npm pack --dry-run` 的文件清单，不要只看命令行回执。
 

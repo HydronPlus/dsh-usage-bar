@@ -6,6 +6,9 @@
 
 ## English
 
+<details open>
+<summary>English</summary>
+
 ### Highlights
 
 （仅 Official Release 保留本节；Beta Release 删除。）
@@ -36,7 +39,7 @@ dsh plugin --profile <profile> add dsh-usage-bar@X.Y.Z
 
 - 这一版没解决的问题。
 
----
+</details>
 
 ## 简体中文
 
@@ -75,7 +78,7 @@ dsh plugin --profile <profile> add dsh-usage-bar@X.Y.Z
 
 使用说明：
 
-- 英文默认展开、放在最前；简体中文用 `<details>` 折叠；语言集合与 README 支持的语言一致。
+- 英文放在最前，用 `<details open>` 默认展开；其余语言各用 `<details>` 折叠；语言集合与 README 支持的语言一致。
 - Official Release 在英文/中文各加「Highlights / 亮点」；Beta Release 不加。
 - 英文小节名用 Addition，不用 Added。
 - 首次发布写「首个版本」，不写上一版。

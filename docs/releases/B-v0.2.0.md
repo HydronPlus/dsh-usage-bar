@@ -6,6 +6,9 @@ From v0.1.0 to B-v0.2.0: the bar works without the optional data-source plugins,
 
 ## English
 
+<details open>
+<summary>English</summary>
+
 ### Addition
 
 - **Self-collected usage** — the host listens to each `assistant/message` event and accumulates usage into `~/.dsh/storages/dsh-usage-bar/usage.json`. The bar keeps working without `dsh-cost-meter` or `billion-context`.
@@ -39,7 +42,7 @@ Requires DSH `>=0.2.0-rc.1`; restart DSH after installing (a page refresh is not
 - Sidebar tinting depends on the host DOM and may break when DSH changes.
 - The header percentage is cumulative billed input divided by `window`, not context-window occupancy.
 
----
+</details>
 
 ## 简体中文
 
