@@ -138,8 +138,27 @@ function commandCheck() {
   const index = existsSync(join(VERSIONS_DIR, 'README.md'))
     ? readFileSync(join(VERSIONS_DIR, 'README.md'), 'utf8')
     : '';
+  const alphaRange = index.match(/A-v(\d+\.\d+\.\d+)\s*[~～-]\s*A-v(\d+\.\d+\.\d+)/);
+  const covered = new Set();
+  if (alphaRange) {
+    const start = parseVersion(alphaRange[1]);
+    const end = parseVersion(alphaRange[2]);
+    for (const entry of entries) {
+      if (
+        entry.kind === 'A' &&
+        start &&
+        end &&
+        compareVersion(entry.parts, start) >= 0 &&
+        compareVersion(entry.parts, end) <= 0
+      ) {
+        covered.add(entry.name);
+      }
+    }
+  }
   for (const entry of entries) {
-    if (!index.includes(entry.name)) problems.push(`Versions/README.md 索引缺少 ${entry.name}`);
+    if (!index.includes(entry.name) && !covered.has(entry.name)) {
+      problems.push(`Versions/README.md 索引缺少 ${entry.name}`);
+    }
   }
 
   if (problems.length > 0) {

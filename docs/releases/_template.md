@@ -4,7 +4,7 @@
 - 版本名称：<Alpha Release | Beta Release | Official Release>
 - 版本号：<A|B|R>-vX.Y.Z
 - 日期：YYYY-MM-DD
-- 完整逐版日志：[Versions/README.md](../Versions/README.md)
+- 完整逐版日志：本地 `Versions/`（不随仓库发布）
 - npm：https://www.npmjs.com/package/dsh-usage-bar
 
 ## 上次 Release → 本次 Release

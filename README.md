@@ -25,11 +25,7 @@
 
 ## What it does
 
-`dsh-usage-bar` adds one persistent line to the DSH session header — the row that already holds `Create #1`, `标准模式` and `费用明细`. The bar sits right after the billing entry and before the sub-agent counter:
-
-```
-累计计费输入 Tokens  [▓▓▓▓░░░░░░]  250M / 500M · 50.0%
-```
+`dsh-usage-bar` adds one persistent line to the DSH session header — the row that already holds `Create #1`, `标准模式` and `费用明细`. The bar sits right after the billing entry and before the sub-agent counter, and shows the cumulative input, the configured ceiling and the ratio.
 
 It measures **cumulative billed input**: every input token this conversation has sent so far, including the system prompt, tool schemas and the full history that is re-sent on every turn. It is **not** the context-window occupancy.
 
@@ -47,15 +43,21 @@ The project was originally named ContextMeter; `dsh-usage-bar` is the public nam
 
 ## Screenshots
 
-<img src="docs/assets/hero.png" alt="Header bar in four colour states: green 25%, white 50%, yellow 70%, red 92%" width="100%">
+<img src="docs/assets/hero.en.png" alt="Header bar in four colour states: green 25%, white 50%, yellow 70%, red 92%" width="100%">
+
+<sub>Illustration only; the actual UI may differ.</sub>
 
 The header bar changes colour with the cumulative billed input ratio: green below 40%, white to 60%, yellow from `warn`, red from `danger`. The hatched warning zones move with the thresholds, and the green band shows green hatching on the part not yet covered by the fill.
 
-<img src="docs/assets/sidebar.png" alt="Sidebar session row with the ∅ disable button, in normal and disabled states" width="100%">
+<img src="docs/assets/sidebar.en.png" alt="Sidebar session row with the ∅ disable button, in normal and disabled states" width="100%">
+
+<sub>Illustration only; the actual UI may differ.</sub>
 
 The ∅ button on the right of a session title toggles the disabled look: the title dims and gets a strikethrough. Title colouring by ratio is described above.
 
-<img src="docs/assets/backfill.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
+<img src="docs/assets/backfill.en.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
+
+<sub>Illustration only; the actual UI may differ.</sub>
 
 When an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar」warning with a「统计历史Tokens」button. The button scans that session's log and shows a progress bar; while it fills it keeps showing「统计中」and the「取消」button, and only switches to「完成」at 100%. The fill advances at a fixed 25% per second from the current value, then the history is folded into the baseline, the warning disappears, and the bar shows the total.
 
@@ -84,6 +86,10 @@ dsh plugin --profile <profile> add github:HydronPlus/dsh-usage-bar
 
 Restart DSH and open any conversation. The bar appears in the header next to the billing entry.
 
+<img src="docs/assets/quickstart-actual.png" alt="Actual DSH header with the usage bar" width="100%">
+
+<sub>Actual screenshot from a running DSH session.</sub>
+
 ### Update
 
 ```bash
@@ -104,7 +110,9 @@ Hovering a session reveals a ∅ button left of the `…` menu. Clicking it dims
 
 Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, opens a new conversation and pre-fills its draft; `/handoff-file` only writes the file.
 
-<img src="docs/assets/handoff.png" alt="Slash command menu with handoff and handoff-file highlighted" width="100%">
+<img src="docs/assets/handoff.en.png" alt="Slash command menu with handoff and handoff-file highlighted" width="100%">
+
+<sub>Illustration only; the actual UI may differ.</sub>
 
 ## Documentation
 
@@ -114,17 +122,14 @@ Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, ope
 | [Technical notes](docs/DETAIL.md) | Data sources, host and client halves, DOM tinting, disable state |
 | [Development notes](docs/Development.md) | Directory layout, offline smoke test, debug channel, release steps |
 | [CHANGELOG](CHANGELOG.md) | Version history |
-| [Version log](Versions/README.md) | R/A/B version index and per-version change log |
 | [Releases](https://github.com/HydronPlus/dsh-usage-bar/releases) | Published release notes |
 
 ## How it works
 
-```
-Browser (src/client.js)          host (src/index.js)                       source
-  fetch /context-meter/stats ──► webServer route (same origin) ──┬──► ~/.dsh/storages/cost-meter/ledger.json
-        polls every 4 s          reads files / fetches on Node   ├──► 127.0.0.1:18787/__bili/stats
-                                                                  └──► ~/.dsh/storages/dsh-usage-bar/usage.json
-```
+<img src="docs/assets/how-it-works.en.png" alt="How the browser, host and data sources connect" width="100%">
+
+<sub>Illustration only; the actual UI may differ.</sub>
+
 
 The browser cannot call port 18787 directly — the stats service sends no CORS headers — and cannot read `~/.dsh`, so the host half proxies all three sources. The third one is written by the plugin itself from `assistant/message` events.
 
@@ -132,19 +137,39 @@ The browser cannot call port 18787 directly — the stats service sends no CORS 
 
 ### Why does a brand-new conversation show `-- / 500M`?
 
+<details>
+<summary>Show answer</summary>
+
 No source has a record until the first turn completes. The numbers appear after that turn. The denominator is `window` from `tint.json` (500M by default), and the empty label uses the same value. Without `cost-meter` / `billion-context`, the self-sampled store starts empty and only counts new turns; older conversations show the「dsh-usage-bar」warning above the conversation area, with a button to backfill.
+
+</details>
 
 ### Why do very old conversations still show `--`?
 
+<details>
+<summary>Show answer</summary>
+
 They predate every available source: the `cost-meter` ledger retention window, the current `billion-context` process, and the self-sampled store (which only starts when this plugin is installed). Use the「统计历史Tokens」button above the conversation area to scan that session's log and backfill its history; only when the log itself is missing will the bar stay at `--`.
+
+</details>
 
 ### Why is there no bar in the header?
 
+<details>
+<summary>Show answer</summary>
+
 The plugin registers at `conversation.session.header.actions` with order 2. If that action area is too narrow, the host clips or fades the content — that is the slot contract, not a bug.
+
+</details>
 
 ### Why are the labels in Chinese?
 
+<details>
+<summary>Show answer</summary>
+
 The UI strings are hard-coded Chinese; `locale/*.json` is only used by the plugin manager. Localizing the bar is tracked as future work.
+
+</details>
 
 ## License
 

@@ -25,11 +25,7 @@
 
 ## 简介
 
-在 DSH 会话头部那一行（`Create #1` / `标准模式` / `费用明细` 同一行）显示一条常驻进度条，排在「费用明细」之后、「x 个子智能体」之前：
-
-```
-累计计费输入 Tokens  [▓▓▓▓░░░░░░]  250M / 500M · 50.0%
-```
+在 DSH 会话头部那一行（`Create #1` / `标准模式` / `费用明细` 同一行）显示一条常驻进度条，排在「费用明细」之后、「x 个子智能体」之前，显示累计输入、配置的上限和比例。
 
 进度条本体颜色按比例变化：0–40% 绿、40–60% 白、从 `warn` 阈值起黄、从 `danger` 阈值起红（默认 60% / 80%），两个数字同色。轨道上的黄、红斜纹警示区也跟随 `warn` / `danger` 阈值移动；达到 `tint.json` 里配置的 `window`（默认 500M）后进度条按 100% 填满并保持红色。绿色档（0–40%）里尚未被填充条覆盖的部分显示绿色斜纹，填充条本身保持实心。
 
@@ -49,13 +45,19 @@
 
 <img src="../assets/hero.png" alt="顶栏进度条四态：绿 25%、白 50%、黄 70%、红 92%" width="100%">
 
+<sub>示意图，效果图，请以实际为准。</sub>
+
 顶栏进度条随累计计费输入比例变色：低于 40% 绿、40–60% 白、从 `warn` 起黄、从 `danger` 起红。轨道上的斜纹警示区跟随阈值移动，绿色档（0–40%）未覆盖部分显示绿色斜纹。
 
 <img src="../assets/sidebar.png" alt="侧栏会话行：未停用与已停用两种状态，右侧为 ∅ 停用按钮" width="100%">
 
+<sub>示意图，效果图，请以实际为准。</sub>
+
 侧栏会话行右侧的 ∅ 按钮切换停用；停用后标题变灰并加删除线，其余按钮不变。按比例着色见上文。
 
 <img src="../assets/backfill.png" alt="「dsh-usage-bar」警告、「统计历史Tokens」按钮与回填进度条" width="100%">
+
+<sub>示意图，效果图，请以实际为准。</sub>
 
 旧对话没有自采历史时，对话区上方显示「dsh-usage-bar」警告和「统计历史Tokens」按钮；点击后扫描该会话日志，进度条会持续填充，填充期间一直显示「统计中」和「取消」，走到 100% 才显示「完成」；完成阶段按固定 25%/秒从当前值补满，然后把历史补进基线、警告消失、累计值显示为真实总量。
 
@@ -118,6 +120,10 @@ CONTEXT_METER_PROFILE_DIR=/path/to/profile node scripts/install-profile.mjs
 ### 使用
 
 重启 DSH 后打开任意对话，进度条出现在会话头部「费用明细」右侧。
+
+<img src="../assets/quickstart-actual.png" alt="实际 DSH 会话头部中的进度条" width="100%">
+
+<sub>实际截图。</sub>
 
 ### 更新
 
@@ -185,16 +191,12 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 | [技术说明](../DETAIL.md) | 数据源与合并规则、host/client 两半、显示规则、DOM 着色、停用状态 |
 | [开发笔记](../Development.md) | 目录约定、离线冒烟、调试通道、易踩点、验证清单、发布步骤 |
 | [CHANGELOG](../../CHANGELOG.md) | 版本变更记录 |
-| [版本日志](../../Versions/README.md) | R/A/B 版本索引与逐版变更记录 |
 
 ## 工作原理
 
-```
-浏览器 (src/client.js)            host (src/index.js)                        数据源
-  fetch /context-meter/stats  ──►  webServer 路由（同源）   ──┬──►  ~/.dsh/storages/cost-meter/ledger.json
-       每 4 秒轮询                  Node 侧读文件 / fetch          ├──►  127.0.0.1:18787/__bili/stats
-                                                                  └──►  ~/.dsh/storages/dsh-usage-bar/usage.json
-```
+<img src="../assets/how-it-works.png" alt="浏览器、宿主与数据源的连接方式" width="100%">
+
+<sub>示意图，效果图，请以实际为准。</sub>
 
 浏览器直连 18787 会被 CORS 拦截（统计服务不带 ACAO 头），读 `~/.dsh` 也没有权限，所以必须由 host 中转。第三个来源由插件自己从 `assistant/message` 事件写入。
 
@@ -202,27 +204,57 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 ### 全新对话为什么显示 `-- / 500M`？
 
+<details>
+<summary>查看回答</summary>
+
 跑完第一轮之前所有来源都没有记录，跑完一轮后出现数字。分母是 `tint.json` 的 `window`（默认 500M），空态文案用同一个值。没装 cost-meter / billion-context 时，自采从空开始，只算装上之后的新对话；旧对话会在对话区上方显示「dsh-usage-bar」，点「统计历史Tokens」可补算。
+
+</details>
 
 ### 很老的对话为什么也一直显示 `--`？
 
+<details>
+<summary>查看回答</summary>
+
 它们早于所有可用来源：cost-meter 账本的保留范围、本次 billion-context 进程，以及插件自采（装上之后才开始记账）。现在可以在对话区上方点「统计历史Tokens」，让插件扫描该会话日志补算；只有连会话日志都找不到时，才会一直显示 `--`。
+
+</details>
 
 ### 顶栏为什么没有出现进度条？
 
+<details>
+<summary>查看回答</summary>
+
 插件注册在 `conversation.session.header.actions`、order 2。如果宿主那条 header 的 actions 区域宽度不够，会被裁掉或淡出——这是 slot 契约，不是 bug。
+
+</details>
 
 ### 界面文案为什么是中文？
 
+<details>
+<summary>查看回答</summary>
+
 插件文案是中文硬编码，未接 Client locale 服务（`locale/*.json` 仅用于插件管理器展示）。多语言化属于后续工作。
+
+</details>
 
 ### 侧栏颜色突然不生效了？
 
+<details>
+<summary>查看回答</summary>
+
 着色依赖 DOM 结构，宿主改版后行容器 class 可能变化。先看项目根的 `debug.log`：每个会话首次着色时会写入 pct、阈值和命中的元素数量。
+
+</details>
 
 ### 黄色警告什么时候出现、什么时候消失？
 
+<details>
+<summary>查看回答</summary>
+
 不需要常驻。警告只在「自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据」时出现；点「统计历史Tokens」按真实进度扫描，完成后显示「完成」约 1 秒后自动消失。调试样式时可以直接在浏览器开发者工具里改 DOM，不必保留代码开关。
+
+</details>
 
 ## 许可证
 

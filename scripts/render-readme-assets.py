@@ -41,6 +41,12 @@ GREEN = "#3fb950"
 WHITE = "#ffffff"
 WARN = "#e6a700"
 DANGER = "#e5534b"
+
+LANG = "zh"
+
+
+def tr(zh: str, en: str) -> str:
+    return en if LANG == "en" else zh
 TABBLUE = "#4c8dff"
 WARN_BG = "#2b2418"
 
@@ -154,11 +160,11 @@ def draw_header_row(image: Image.Image, draw: ImageDraw.ImageDraw, y: int, ratio
 
     draw.text((40, y + 15), "usage-bar #1", font=title_latin, fill=TEXT)
     draw.ellipse((200, y + 19, 212, y + 31), outline=MUTED, width=1)
-    draw.text((220, y + 15), "创造模式", font=meta_cn, fill=MUTED)
+    draw.text((220, y + 15), tr("创造模式", "Create mode"), font=meta_cn, fill=MUTED)
 
     draw.rounded_rectangle((320, y + 9, 404, y + 37), radius=5, outline=BORDER, width=1)
-    draw.text((336, y + 15), "费用明细", font=meta_cn, fill=MUTED)
-    draw.text((430, y + 15), "累计计费输入 Tokens", font=meta_cn, fill=MUTED)
+    draw.text((336, y + 15), tr("费用明细", "Cost details"), font=meta_cn, fill=MUTED)
+    draw.text((430, y + 15), tr("累计计费输入 Tokens", "Cumulative billed input tokens"), font=meta_cn, fill=MUTED)
 
     track_x, track_w, track_h = 640, 250, 12
     track_y = y + 18
@@ -180,7 +186,7 @@ def draw_tab_row(image: Image.Image, draw: ImageDraw.ImageDraw, y: int, width: i
     draw.line((0, y + 30, width, y + 30), fill=BORDER, width=1)
     cn, _ = fonts(13)
     x = 40
-    for index, label in enumerate(["对话", "轨迹", "上下文", "上下文", "编队", "…"]):
+    for index, label in enumerate(["对话", "轨迹", "上下文", "上下文", "编队", "…"] if LANG == "zh" else ["Dialogue", "Traces", "Context", "Context", "Teams", "…"]):
         draw.text((x, y + 7), label, font=cn, fill=TABBLUE if index == 0 else MUTED)
         if index == 0:
             draw.rectangle((x, y + 27, x + 24, y + 30), fill=TABBLUE)
@@ -199,12 +205,12 @@ def draw_warn_chip(image: Image.Image, draw: ImageDraw.ImageDraw, y: int, progre
     draw.polygon([(cx, cy - 9), (cx + 10, cy + 8), (cx - 10, cy + 8)], fill=WARN)
     draw.rectangle((cx - 1, cy - 3, cx + 1, cy + 3), fill=WARN_BG)
     draw.rectangle((cx - 1, cy + 5, cx + 1, cy + 6), fill=WARN_BG)
-    draw.text((x0 + 36, y + 14), "dsh-usage-bar：当前统计只包含插件启用后新增的 tokens",
+    draw.text((x0 + 36, y + 14), tr("dsh-usage-bar：当前统计只包含插件启用后新增的 tokens", "dsh-usage-bar: stats cover only newly added tokens"),
               font=cn, fill=TEXT)
 
     if not clicked:
         draw.rounded_rectangle((x1 - 140, y + 8, x1 - 12, y + 36), radius=5, outline=WARN, width=1)
-        draw.text((x1 - 126, y + 14), "统计历史Tokens", font=small_cn, fill=WARN)
+        draw.text((x1 - 126, y + 14), tr("统计历史Tokens", "Count past tokens"), font=small_cn, fill=WARN)
         return
 
     bar_x, bar_y, bar_w, bar_h = x1 - 270, y + 17, 140, 10
@@ -214,7 +220,7 @@ def draw_warn_chip(image: Image.Image, draw: ImageDraw.ImageDraw, y: int, progre
                            radius=bar_h // 2, fill=WARN)
     draw.text((bar_x + bar_w + 8, y + 13), f"{int(progress * 100)}%", font=small_cn, fill=WARN)
     draw.rounded_rectangle((x1 - 96, y + 8, x1 - 12, y + 36), radius=5, outline=WARN, width=1)
-    draw.text((x1 - 78, y + 14), "取消", font=small_cn, fill=WARN)
+    draw.text((x1 - 78, y + 14), tr("取消", "Cancel"), font=small_cn, fill=WARN)
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +245,7 @@ def render_hero(out: Path):
         draw_header_row(image, draw, 40 + index * 62, ratio, value, width)
 
     draw.text((40, height - 28),
-              "绿 <40%  ·  白 40–60%  ·  黄 ≥ warn（默认 60%）  ·  红 ≥ danger（默认 80%）  ·  示意图 · 按实际界面绘制",
+              tr("绿 <40%  ·  白 40–60%  ·  黄 ≥ warn（默认 60%）  ·  红 ≥ danger（默认 80%）  ·  示意图 · 按实际界面绘制", "Green <40%  ·  White 40–60%  ·  Yellow ≥ warn (default 60%)  ·  Red ≥ danger (default 80%)  ·  Illustration · drawn from the real UI"),
               font=small_cn, fill=MUTED)
     image.convert("RGB").save(out, "PNG")
 
@@ -253,7 +259,7 @@ def render_sidebar(out: Path):
     row_cn, _ = fonts(15)
     small_cn, _ = fonts(12)
 
-    draw.text((40, 18), "工作区", font=title_cn, fill=TEXT)
+    draw.text((40, 18), tr("工作区", "Workspaces"), font=title_cn, fill=TEXT)
     for x in (780, 812, 844):
         draw.rectangle((x, 18, x + 14, 32), outline=MUTED, width=1)
     draw.line((0, 48, width, 48), fill=BORDER, width=1)
@@ -301,7 +307,7 @@ def render_sidebar(out: Path):
     row(144, disabled=True)
 
     draw.text((40, height - 26),
-              "∅ 按钮切换停用；停用只影响显示，不删除会话。  ·  示意图 · 按实际界面绘制",
+              tr("∅ 按钮切换停用；停用只影响显示，不删除会话。  ·  示意图 · 按实际界面绘制", "∅ toggles disabled; it only affects the display, the session is not deleted.  ·  Illustration · drawn from the real UI"),
               font=small_cn, fill=MUTED)
     image.convert("RGB").save(out, "PNG")
 
@@ -319,10 +325,10 @@ def render_backfill(out: Path):
     draw_warn_chip(image, draw, 186, 0.42, True, width)
 
     draw.text((40, 262),
-              "完成后显示「完成」约 1 秒，警告条自动消失，顶栏显示该会话的真实累计总量。",
+              tr("完成后显示「完成」约 1 秒，警告条自动消失，顶栏显示该会话的真实累计总量。", "After it finishes, [Done] stays for about 1 second, then the banner disappears and the header shows the real session total."),
               font=small_cn, fill=MUTED)
     draw.text((40, 292),
-              "回填只扫描当前会话，不回溯其它会话；超过 200MB 的日志会提示不支持。  ·  示意图 · 按实际界面绘制",
+              tr("回填只扫描当前会话，不回溯其它会话；超过 200MB 的日志会提示不支持。  ·  示意图 · 按实际界面绘制", "Backfill scans only the current session; logs over 200 MB are not supported.  ·  Illustration · drawn from the real UI"),
               font=small_cn, fill=MUTED)
     image.convert("RGB").save(out, "PNG")
 
@@ -336,19 +342,19 @@ def render_handoff(out: Path):
     small_cn, small_latin = fonts(11, 11)
     title_cn, _ = fonts(12)
 
-    draw.text((24, 12), "指令", font=title_cn, fill=MUTED)
+    draw.text((24, 12), tr("指令", "Commands"), font=title_cn, fill=MUTED)
     rows = [
-        ("权限", "切换权限预设（沙箱模式与审批策略）", False),
-        ("模型", "选择本会话使用的模型", False),
-        ("下载日志", "将当前会话内容导出为 ZIP", False),
+        ("权限" if LANG == "zh" else "Permission", "切换权限预设（沙箱模式与审批策略）" if LANG == "zh" else "Switch permission preset (sandbox and approvals)", False),
+        ("模型" if LANG == "zh" else "Model", "选择本会话使用的模型" if LANG == "zh" else "Choose the model for this session", False),
+        ("下载日志" if LANG == "zh" else "Download log", "将当前会话内容导出为 ZIP" if LANG == "zh" else "Export this session as a ZIP", False),
         ("acp", "Show bili context-compression status", False),
         ("acp-cache", "Prompt-cache reconciliation", False),
-        ("audio-doctor", "自检引擎、Python、临时目录与模型状态", False),
-        ("audio-install", "安装/修复独立 Engine（约 600 MB）", False),
-        ("audio-status", "查看 dsh-soundcheck 引擎状态", False),
-        ("handoff", "交接并新开对话；生成交接文件并在新对话读取", True),
-        ("handoff-file", "只生成交接文件（不改动对话）", True),
-        ("mnemon", "查看、召回或管理 Mnemon 外置记忆", False),
+        ("audio-doctor", "自检引擎、Python、临时目录与模型状态" if LANG == "zh" else "Check engine, Python, temp dir and models", False),
+        ("audio-install", "安装/修复独立 Engine（约 600 MB）" if LANG == "zh" else "Install or repair the standalone Engine (~600 MB)", False),
+        ("audio-status", "查看 dsh-soundcheck 引擎状态" if LANG == "zh" else "Show dsh-soundcheck engine status", False),
+        ("handoff", "交接并新开对话；生成交接文件并在新对话读取" if LANG == "zh" else "Hand off and open a new chat; read the file there", True),
+        ("handoff-file", "只生成交接文件（不改动对话）" if LANG == "zh" else "Only write the handoff file (leave the chat alone)", True),
+        ("mnemon", "查看、召回或管理 Mnemon 外置记忆" if LANG == "zh" else "View, recall or manage Mnemon external memory", False),
     ]
 
     y = 40
@@ -364,22 +370,66 @@ def render_handoff(out: Path):
         while draw.textlength(text, font=small_cn) > max_width and len(text) > 6:
             text = text[:-2]
         if text != desc:
-            text = text.rstrip("，。；…") + "…"
+            text = text.rstrip("，。；,") + "…"
         text_width = draw.textlength(text, font=small_cn)
         draw.text((width - 24 - text_width, y + 12), text, font=small_cn, fill=MUTED)
         y += row_h
 
     draw.rounded_rectangle((16, 470, width - 16, 520), radius=10, fill=PANEL,
                            outline=BORDER, width=1)
-    draw.text((32, 480), "发消息或创建任务，/ 调用命令，@ 文件或对话",
+    draw.text((32, 480), tr("发消息或创建任务，/ 调用命令，@ 文件或对话", "Message or create a task, / for commands, @ for files or chats"),
               font=small_cn, fill=SUBTLE)
     draw.text((32, 501), "+", font=label_cn, fill=MUTED)
-    draw.text((56, 501), "@ 工作区内修改", font=small_cn, fill=MUTED)
+    draw.text((56, 501), tr("@ 工作区内修改", "@ workspace changes"), font=small_cn, fill=MUTED)
     draw.text((188, 501), "/", font=small_cn, fill=MUTED)
     draw.text((width - 232, 501), "DeepSeek-V4.1-Flash", font=small_latin, fill=TEXT)
     draw.rounded_rectangle((width - 72, 494, width - 34, 517), radius=11, fill="#2f4f8f")
     draw.text((width - 58, 498), "↑", font=small_cn, fill=WHITE)
 
+    image.save(out, "PNG")
+
+
+def render_how_it_works(out: Path):
+    """A three-panel data-flow diagram; an illustration, not a screenshot."""
+    width, height = 1100, 300
+    image = Image.new("RGB", (width, height), BG)
+    draw = ImageDraw.Draw(image)
+    title_cn, _ = fonts(13)
+    body_cn, _ = fonts(12)
+    small_cn, _ = fonts(11)
+    label_cn, _ = fonts(14)
+
+    draw.text((40, 18), tr("工作原理：浏览器 → 宿主 → 数据源", "How it works: browser → host → data sources"), font=title_cn, fill=MUTED)
+
+    boxes = [
+        (40, tr("浏览器", "Browser"), "src/client.js",
+         [tr("每 4 秒轮询", "polls every 4 s"), "/context-meter/stats"]),
+        (390, tr("宿主", "Host"), "src/index.js",
+         [tr("webServer 路由", "webServer route"), tr("合并三路数据", "merges three sources")]),
+        (740, tr("数据源", "Data sources"), "",
+         [tr("cost-meter 账本", "cost-meter ledger"), "billion-context stats", tr("自采 usage.json", "self-collected usage.json")]),
+    ]
+    top, bottom = 70, 210
+    for x, title, path, lines in boxes:
+        draw.rounded_rectangle((x, top, x + 280, bottom), radius=10, fill=PANEL,
+                               outline=BORDER, width=1)
+        draw.text((x + 16, top + 14), title, font=label_cn, fill=TEXT)
+        if path:
+            draw.text((x + 16, top + 40), path, font=small_cn, fill=MUTED)
+        yy = top + 76 if path else top + 54
+        for line in lines:
+            draw.text((x + 16, yy), line, font=body_cn, fill=SUBTLE)
+            yy += 26
+
+    def arrow(x1: int, x2: int, y: int):
+        draw.line((x1, y, x2 - 8, y), fill=MUTED, width=1)
+        draw.polygon([(x2 - 8, y - 5), (x2, y), (x2 - 8, y + 5)], fill=MUTED)
+
+    arrow(320, 390, 140)
+    arrow(670, 740, 140)
+
+    draw.text((40, height - 30), tr("示意图 · 效果图，请以实际为准", "Illustration · the actual UI may differ"),
+              font=small_cn, fill=SUBTLE)
     image.save(out, "PNG")
 
 
@@ -389,31 +439,38 @@ def render_handoff(out: Path):
 
 
 def check(out_dir: Path):
-    missing = [name for name in ("hero.png", "sidebar.png", "backfill.png", "handoff.png")
-               if not (out_dir / name).is_file()]
+    suffix = ".en" if LANG == "en" else ""
+    names = [f"hero{suffix}.png", f"sidebar{suffix}.png", f"backfill{suffix}.png",
+             f"handoff{suffix}.png", f"how-it-works{suffix}.png"]
+    missing = [name for name in names if not (out_dir / name).is_file()]
     if missing:
         print("missing:", ", ".join(missing))
         return 1
-    print(f"ok: {out_dir} has hero.png, sidebar.png, backfill.png, handoff.png")
+    print(f"ok: {out_dir} has " + ", ".join(names))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render dsh-usage-bar README images")
     parser.add_argument("--out-dir", default="docs/assets", type=Path)
+    parser.add_argument("--lang", choices=["zh", "en"], default="zh", help="image language")
     parser.add_argument("--check", action="store_true", help="only verify the images exist")
     args = parser.parse_args(argv)
+    global LANG
+    LANG = args.lang
 
     out_dir: Path = args.out_dir
     if args.check:
         return check(out_dir)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    render_hero(out_dir / "hero.png")
-    render_sidebar(out_dir / "sidebar.png")
-    render_backfill(out_dir / "backfill.png")
-    render_handoff(out_dir / "handoff.png")
-    print(f"rendered hero.png, sidebar.png, backfill.png, handoff.png in {out_dir}")
+    suffix = ".en" if LANG == "en" else ""
+    render_hero(out_dir / f"hero{suffix}.png")
+    render_sidebar(out_dir / f"sidebar{suffix}.png")
+    render_backfill(out_dir / f"backfill{suffix}.png")
+    render_handoff(out_dir / f"handoff{suffix}.png")
+    render_how_it_works(out_dir / f"how-it-works{suffix}.png")
+    print(f"rendered hero{suffix}.png, sidebar{suffix}.png, backfill{suffix}.png, handoff{suffix}.png, how-it-works{suffix}.png in {out_dir}")
     return 0
 
 

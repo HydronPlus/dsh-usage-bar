@@ -15,7 +15,6 @@
     "src/",
     "locale/",
     "docs/",
-    "Versions/",
     "icon.svg",
     "cordis.patch.yml",
     "tint.example.json"
