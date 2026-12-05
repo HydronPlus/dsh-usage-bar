@@ -419,27 +419,19 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 执行一次交接请求。
-     *   kind === 'file'  只让模型写交接文件；
-     *   kind === 'full'  写完之后自动新建「原名 #N」对话并把读取清单直接发过去：
-     *                    新对话初始为完全权限、计划关闭；首次输出结束后再收紧到工作区内并改名。
-     */
-    /**
      * 执行一次交接请求（旧对话 → 新对话全自动）。
      *   kind === 'file'  只让模型写交接文件；
      *   kind === 'full'  写文件、恢复旧对话、建新对话、发读取清单、等首轮输出、收尾。
-     * 旧对话在命令触发时已由 host 摆成「计划关闭 + 完全权限」，这里负责把它恢复。
+     * 计划与权限的改动由 host 在确认后完成（handoff-start），这里只负责恢复旧对话。
      */
     async function runHandoff(ctx, sessionId, req, onProgress) {
       const sessions = ctx.get('sessions')
       const ui = ctx.get('uiWorkspace')
       const step = typeof onProgress === 'function' ? onProgress : () => {}
-      const kind = req && req.kind === 'file' ? 'file' : 'full'
-      const origPreset = String((req && req.origPreset) || '')
-      const origPlanTier = String((req && req.origPlanTier) || 'light')
+      const { kind, origPreset, origPlanTier, agentPreset: requestedPreset } = handoffRequestInfo(req)
       const title = readTitle(ctx, sessionId)
       let cwd = ''
-      let agentPreset = String((req && req.agentPreset) || '')
+      let agentPreset = requestedPreset
       try {
         const row = sessions.list.getSnapshot().byId[sessionId]
         cwd = (row && row.cwd) || ''
@@ -606,14 +598,19 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 取消：宿主机未做任何改动，清掉前端状态即可。 */
+    /**
+     * 取消：把权限与计划档位恢复到交接前，再收起弹窗。
+     * 走的是 handoff-permission / handoff-plan 两条通用路由（旧宿主也认），
+     * 这样即使宿主的 cancel 路由还是空操作，也不会把旧对话留在完全权限。
+     */
     async function cancelHandoff(sessionId) {
-      const req = getHandoffUi(sessionId)?.req
-      const planTier = String((req && req.origPlanTier) || 'light')
+      const { origPreset, origPlanTier } = handoffRequestInfo(getHandoffUi(sessionId)?.req)
       try {
-        await postHandoff(HANDOFF_CANCEL_ROUTE, { sessionId, planTier })
+        if (origPreset) await setPermissionPreset(sessionId, origPreset, 4000)
+        await setPlanTierClient(sessionId, origPlanTier)
+        await postHandoff(HANDOFF_CANCEL_ROUTE, { sessionId, planTier: origPlanTier, origPreset })
       } catch {
-        // 取消失败也照样收起
+        // 恢复失败也照样收起
       }
       closeHandoff(sessionId)
     }
@@ -646,6 +643,9 @@ window.__ModuleLoader__.load({
       const [topY, setTopY] = React.useState(160)
       const [logPath, setLogPath] = React.useState('')
       const cardRef = React.useRef(null)
+      // 卸载时闭包里的 ui 可能是旧值，用 ref 跟踪最新状态。
+      const uiRef = React.useRef(ui)
+      uiRef.current = ui
 
       React.useEffect(() => {
         const listener = (sid, next) => {
@@ -655,6 +655,9 @@ window.__ModuleLoader__.load({
         setUi(getHandoffUi(sessionId))
         return () => {
           handoffUiListeners.delete(listener)
+          // 终态不跨会话保留：切走再切回时不该再看到已完成的弹窗。
+          const current = uiRef.current
+          if (current && isTerminalPhase(current.phase)) clearHandoffUi(sessionId)
         }
       }, [sessionId])
 
@@ -687,6 +690,13 @@ window.__ModuleLoader__.load({
       }, [sessionId])
 
       const phase = ui ? ui.phase : ''
+
+      // 页面刷新或长时间离开后，残留的终态不该再弹出来。
+      React.useEffect(() => {
+        if (!ui || !isTerminalPhase(ui.phase)) return
+        if (Date.now() - (Number(ui.updatedAt) || 0) <= 10000) return
+        clearHandoffUi(sessionId)
+      }, [ui, sessionId])
 
       // 弹窗收起后把对话让位清掉。
       React.useEffect(() => {
@@ -935,6 +945,28 @@ window.__ModuleLoader__.load({
       '重命名新对话',
     ]
 
+    /** 弹窗阶段。success/failure 是终态，卸载或超时后必须清掉，否则切回会话会重新渲染。 */
+    const HANDOFF_PHASE = {
+      confirm: 'confirm',
+      running: 'running',
+      success: 'success',
+      failure: 'failure',
+    }
+
+    function isTerminalPhase(phase) {
+      return phase === HANDOFF_PHASE.success || phase === HANDOFF_PHASE.failure
+    }
+
+    /** 从队列请求里取出这次交接的参数；缺省值与 host 入队时保持一致。 */
+    function handoffRequestInfo(req) {
+      return {
+        kind: req && req.kind === 'file' ? 'file' : 'full',
+        origPreset: String((req && req.origPreset) || ''),
+        origPlanTier: String((req && req.origPlanTier) || 'light'),
+        agentPreset: String((req && req.agentPreset) || ''),
+      }
+    }
+
     function getHandoffUi(sessionId) {
       return handoffUiBySession.get(sessionId) || null
     }
@@ -951,7 +983,7 @@ window.__ModuleLoader__.load({
 
     function setHandoffUi(sessionId, patch) {
       const prev = handoffUiBySession.get(sessionId) || {}
-      const next = { ...prev, ...patch }
+      const next = { ...prev, ...patch, updatedAt: Date.now() }
       handoffUiBySession.set(sessionId, next)
       notifyHandoffUi(sessionId, next)
       return next

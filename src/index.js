@@ -49,6 +49,17 @@ const HANDOFF_CANCEL_PATH = '/context-meter/handoff-cancel'
 /** 交接失败卡片用：日志路径与「打开日志目录」。 */
 const HANDOFF_LOG_PATH = '/context-meter/handoff-log'
 const HANDOFF_OPEN_LOG_PATH = '/context-meter/handoff-open-log'
+
+const HANDOFF_ROUTES = [
+  HANDOFF_PLAN_PATH,
+  HANDOFF_PERMISSION_PATH,
+  HANDOFF_DOC_PATH,
+  HANDOFF_AGENT_PRESET_PATH,
+  HANDOFF_START_PATH,
+  HANDOFF_CANCEL_PATH,
+  HANDOFF_LOG_PATH,
+  HANDOFF_OPEN_LOG_PATH,
+]
 /** 交接词里「权限」只认这几个预设名，避免把 Markdown 格式当值。 */
 const PERMISSION_PRESETS = new Set(['read-only', 'workspace-write', 'danger-full-access', 'auto'])
 /** 左侧栏着色用：批量返回多个会话的上下文占用率。 */
@@ -77,16 +88,7 @@ export function bootLog(file = DEBUG_FILE) {
     const data = {
       kind: 'boot',
       version: PLUGIN_VERSION,
-      routes: [
-        HANDOFF_PLAN_PATH,
-        HANDOFF_PERMISSION_PATH,
-        HANDOFF_DOC_PATH,
-        HANDOFF_AGENT_PRESET_PATH,
-        HANDOFF_START_PATH,
-        HANDOFF_CANCEL_PATH,
-        HANDOFF_LOG_PATH,
-        HANDOFF_OPEN_LOG_PATH,
-      ],
+      routes: HANDOFF_ROUTES,
     }
     appendFileSync(file, '[' + new Date().toISOString() + '] boot ' + JSON.stringify(data) + '\n')
   } catch {
@@ -269,6 +271,10 @@ function readJsonBody(req, limit = 16 * 1024) {
     })
     req.on('error', reject)
   })
+}
+
+function readHandoffBody(req) {
+  return readJsonBody(req).catch(() => ({}))
 }
 
 function backfillErrorText(code) {
@@ -736,12 +742,7 @@ export function apply(ctx) {
               res.end()
               return
             }
-            let body = {}
-            try {
-              body = await readJsonBody(req)
-            } catch {
-              body = {}
-            }
+            const body = await readHandoffBody(req)
             const sessionId = String(body.sessionId || '')
             const tier = String(body.tier || '')
             if (!sessionId || (tier !== 'off' && tier !== 'light' && tier !== 'full')) {
@@ -767,12 +768,7 @@ export function apply(ctx) {
               res.end()
               return
             }
-            let body = {}
-            try {
-              body = await readJsonBody(req)
-            } catch {
-              body = {}
-            }
+            const body = await readHandoffBody(req)
             const sessionId = String(body.sessionId || '')
             const preset = String(body.preset || '')
             if (!sessionId || !preset) {
@@ -799,12 +795,7 @@ export function apply(ctx) {
               res.end()
               return
             }
-            let body = {}
-            try {
-              body = await readJsonBody(req)
-            } catch {
-              body = {}
-            }
+            const body = await readHandoffBody(req)
             const sessionId = String(body.sessionId || '')
             const kind = body.kind === 'file' ? 'file' : 'full'
             if (!sessionId) {
@@ -830,22 +821,22 @@ export function apply(ctx) {
               res.end()
               return
             }
-            let body = {}
-            try {
-              body = await readJsonBody(req)
-            } catch {
-              body = {}
-            }
+            const body = await readHandoffBody(req)
             const sessionId = String(body.sessionId || '')
-            // 取消时把计划档位写回交接前的值：提交 /handoff 会让这一回合的计划模式收尾，
-            // 只关弹窗不重写档位的话，界面会停在「关闭」。
+            const origPreset = String(body.origPreset || '')
+            // 取消时把权限与计划档位都写回交接前的值：确认后 host 可能已经改过两者，
+            // 只关弹窗不重写的话，界面会停在「完全权限 / 计划关闭」。
+            let permission = { ok: false, reason: 'skipped' }
+            if (sessionId && origPreset) {
+              permission = applyPermissionPreset(ctx, sessionId, origPreset)
+            }
             const planTier = String(body.planTier || '')
             let plan = { ok: false, reason: 'skipped' }
             if (sessionId && (planTier === 'off' || planTier === 'light' || planTier === 'full')) {
               plan = await setPlanTier(ctx, sessionId, planTier)
-              logHandoff('cancel-restore', { sessionId, planTier, plan })
             }
-            json(res, 200, { ok: true, sessionId, cancelled: true, plan })
+            if (sessionId) logHandoff('cancel-restore', { sessionId, origPreset, planTier, permission, plan })
+            json(res, 200, { ok: true, sessionId, cancelled: true, permission, plan })
           },
         }),
       'context-meter: handoff cancel route',
@@ -925,12 +916,7 @@ export function apply(ctx) {
               res.end()
               return
             }
-            let body = {}
-            try {
-              body = await readJsonBody(req)
-            } catch {
-              body = {}
-            }
+            const body = await readHandoffBody(req)
             const sessionId = String(body.sessionId || '')
             const preset = String(body.preset || '')
             if (!sessionId || !preset) {

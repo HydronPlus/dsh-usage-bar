@@ -72,6 +72,18 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 
 只跑前两步不算验证完成——渲染层是 DOM hack，必须实际加载看过。
 
+## 插件开发约定
+
+以下几条对改这个插件的所有代码都生效（含其它 agent）：
+
+- **单一职责**：host 只做路由与数据聚合，client 只做渲染与交互；跨会话状态放模块级仓库，别塞进组件 props 链。
+- **客户端状态**：`handoffUiBySession` 这类模块级 Map 的值必须带 `updatedAt`；`success`/`failure` 是终态，组件卸载或超过 10 秒必须清理，否则切回会话会重新渲染（A-v0.3.4 修的就是这个）。
+- **确认型命令**：`/handoff`、`/handoff-file` 先在客户端弹确认，用户确认后 host 才改计划/权限/停用标记；取消时必须把权限与计划档位都恢复（客户端走 `/context-meter/handoff-permission`、`/context-meter/handoff-plan` 通用路由，旧宿主也认）。
+- **路由**：统一 `/context-meter/handoff-*`；新增路由要同步 `HANDOFF_ROUTES`（`bootLog` 用它记录启动清单）。
+- **DOM 选择器**：宿主 class 带 hash 后缀，一律用 `[class*="..."]` 匹配；找不到就降级，不要抛错。
+- **失败可见**：交接失败必须落到 `debug.log`（`reportHandoffFailure`）并在弹窗里显示原因，不允许静默吞掉。
+- **每次改完**：`node --check src/index.js`、`node --check src/client.js`、`node tests/smoke.mjs`、`node scripts/version.mjs check`、`npm pack --dry-run`，再重启 DSH 实测一次。
+
 ## 版本与发布约定
 
 - 修改仓库时，如果开工前已经说明版本、之后没有再次说明版本，默认在 A（本地迭代版本）上把 Z 位 +1：这次 A-0.2.2 改完是 A-0.2.3，以此类推；A 只是本地版本，不发布。
