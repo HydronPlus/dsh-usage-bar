@@ -1,19 +1,20 @@
 <div align="center">
 
-**English** · [简体中文](docs/readme/README_zh.md)
+<img src="docs/assets/logo.svg" alt="dsh-usage-bar logo" width="96">
 
 # dsh-usage-bar
-
-<img src="docs/assets/logo.svg" alt="dsh-usage-bar logo" width="120">
 
 ### A live progress bar for the cumulative billed input tokens of a DSH session.
 
 **Know when the context is about to run out, before it does.**
 
+[![GitHub stars](https://img.shields.io/github/stars/HydronPlus/dsh-usage-bar?style=flat-square&label=stars)](https://github.com/HydronPlus/dsh-usage-bar/stargazers)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-usage-bar?style=flat-square&label=npm%20downloads)](https://www.npmjs.com/package/dsh-usage-bar)
 [![license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
 
-[Quick start](#quick-start) · [Features](#features) · [Documentation](#documentation) · [FAQ](#faq)
+**English** · [简体中文](docs/readme/README_zh.md)
+
+[Quick start](#quick-start) · [Features](#features) · [Documentation](#documentation) · [Releases](https://github.com/HydronPlus/dsh-usage-bar/releases) · [FAQ](#faq)
 
 </div>
 
@@ -22,7 +23,7 @@
 
 ---
 
-## Overview
+## What it does
 
 `dsh-usage-bar` adds one persistent line to the DSH session header — the row that already holds `Create #1`, `标准模式` and `费用明细`. The bar sits right after the billing entry and before the sub-agent counter:
 
@@ -50,9 +51,9 @@ The project was originally named ContextMeter; `dsh-usage-bar` is the public nam
 
 The header bar changes colour with the cumulative billed input ratio: green below 40%, white to 60%, yellow from `warn`, red from `danger`. The hatched warning zones move with the thresholds, and the green band shows green hatching on the part not yet covered by the fill.
 
-<img src="docs/assets/sidebar.png" alt="Sidebar session titles tinted green, yellow and red, plus one disabled row" width="100%">
+<img src="docs/assets/sidebar.png" alt="Sidebar session row with the ∅ disable button, in normal and disabled states" width="100%">
 
-Session titles in the sidebar follow the same ratio. The last row shows the disabled state: dimmed body, strikethrough, and the trailing `#N` kept in its original colour.
+The ∅ button on the right of a session title toggles the disabled look: the title dims and gets a strikethrough. Title colouring by ratio is described above.
 
 <img src="docs/assets/backfill.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
 
@@ -103,6 +104,8 @@ Hovering a session reveals a ∅ button left of the `…` menu. Clicking it dims
 
 Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, opens a new conversation and pre-fills its draft; `/handoff-file` only writes the file.
 
+<img src="docs/assets/handoff.png" alt="Slash command menu with handoff and handoff-file highlighted" width="100%">
+
 ## Documentation
 
 | Document | Contents |
@@ -112,6 +115,7 @@ Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, ope
 | [Development notes](docs/Development.md) | Directory layout, offline smoke test, debug channel, release steps |
 | [CHANGELOG](CHANGELOG.md) | Version history |
 | [Version log](Versions/README.md) | R/A/B version index and per-version change log |
+| [Releases](https://github.com/HydronPlus/dsh-usage-bar/releases) | Published release notes |
 
 ## How it works
 

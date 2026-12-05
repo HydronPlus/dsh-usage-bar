@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Render the README illustrations for dsh-usage-bar.
 
-The images are deterministic diagrams, not screenshots: they show what the
-header bar, the sidebar tinting and the backfill warning look like without
-requiring a running DSH. Real screenshots can be dropped into docs/assets/ as
-screenshot-*.png and referenced next to these diagrams.
+The images are deterministic diagrams that follow the real DeepSeek Harness
+chrome: the same dark surfaces, header layout, tab row and sidebar tree as the
+screenshots in the issue. They are not screenshots; the header row is repeated
+four times to show the colour bands in one image.
 
 Usage (use the bundled Python that ships with DSH, because the system Python
 usually does not have Pillow installed):
@@ -19,6 +19,7 @@ Only Pillow is used; there is no npm or ImageMagick dependency.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 from pathlib import Path
@@ -26,19 +27,22 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 # ---------------------------------------------------------------------------
-# Palette — mirrored from src/client.js so the diagrams match the real UI.
+# Palette — sampled from the real DSH window, not the GitHub dark theme.
 # ---------------------------------------------------------------------------
 
-BG = "#0d1117"
-PANEL = "#161b22"
-TRACK = "#21262d"
-BORDER = "#30363d"
-TEXT = "#e6edf3"
-MUTED = "#8b949e"
+BG = "#1e1e1e"
+PANEL = "#1b1b1b"
+TRACK = "#2a2a2a"
+BORDER = "#333333"
+TEXT = "#e8e8e8"
+MUTED = "#9a9a9a"
+SUBTLE = "#777777"
 GREEN = "#3fb950"
 WHITE = "#ffffff"
 WARN = "#e6a700"
 DANGER = "#e5534b"
+TABBLUE = "#4c8dff"
+WARN_BG = "#2b2418"
 
 CN_FONT_CANDIDATES = [
     "C:/Windows/Fonts/msyh.ttc",
@@ -79,214 +83,339 @@ def fonts(size_cn: int, size_latin: int | None = None):
 # ---------------------------------------------------------------------------
 
 
-def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
-    mask = Image.new("L", size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), radius=radius, fill=255)
-    return mask
-
-
-def hatch(size: tuple[int, int], color: tuple[int, int, int, int], step: int = 8, radius: int = 5) -> Image.Image:
-    """45-degree hatch inside a rounded rectangle."""
-    layer = Image.new("RGBA", size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    width, height = size
-    for x in range(-height, width + height, step):
-        draw.line([(x, height), (x + height, 0)], fill=color, width=2)
-    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), rounded_mask(size, radius)))
-    return layer
-
-
-def zone_layer(width: int, height: int, start: float, end: float, color: str, alpha: int = 140):
-    """Crop a hatched band out of a full-width rounded track, for compositing."""
-    layer = hatch((width, height), (*hex_rgb(color), alpha), radius=height // 2)
-    left, right = int(round(width * start)), int(round(width * end))
-    return layer.crop((left, 0, max(left + 1, right), height)), left
-
-
 def hex_rgb(value: str) -> tuple[int, int, int]:
     value = value.lstrip("#")
     return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
 
 
-def dashed_rect(draw: ImageDraw.ImageDraw, box, color, radius=8):
-    draw.rounded_rectangle(box, radius=radius, outline=color, width=1)
+def rounded_mask(width: int, height: int, radius: int) -> Image.Image:
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.rounded_rectangle((0, 0, width - 1, height - 1), radius=radius, fill=255)
+    return mask
+
+
+def hatch(width: int, height: int, color: str, alpha: int, spacing: int = 7) -> Image.Image:
+    """A 45-degree stripe layer, same idea as repeating-linear-gradient in CSS."""
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    r, g, b = hex_rgb(color)
+    stripe = (r, g, b, alpha)
+    for offset in range(-height, width + height, spacing):
+        draw.line((offset, 0, offset + height, height), fill=stripe, width=3)
+    return layer
+
+
+def zone_layer(width: int, height: int, start: float, end: float, color: str, alpha: int = 150):
+    """Return (layer, left) for a hatched band covering [start, end] of width."""
+    left = int(round(width * start))
+    right = int(round(width * end))
+    if right <= left:
+        return None, left
+    layer = hatch(right - left, height, color, alpha)
+    mask = rounded_mask(right - left, height, height // 2)
+    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), mask))
+    return layer, left
+
+
+def dashed_rect(draw: ImageDraw.ImageDraw, box, color: str, dash: int = 4, gap: int = 3):
+    x0, y0, x1, y1 = box
+    for x in range(x0, x1, dash + gap):
+        draw.line((x, y0, min(x + dash, x1), y0), fill=color, width=1)
+        draw.line((x, y1, min(x + dash, x1), y1), fill=color, width=1)
+    for y in range(y0, y1, dash + gap):
+        draw.line((x0, y, x0, min(y + dash, y1)), fill=color, width=1)
+        draw.line((x1, y, x1, min(y + dash, y1)), fill=color, width=1)
+
+
+def color_for(ratio: float) -> str:
+    if ratio >= 0.80:
+        return DANGER
+    if ratio >= 0.60:
+        return WARN
+    if ratio >= 0.40:
+        return WHITE
+    return GREEN
 
 
 # ---------------------------------------------------------------------------
-# hero.png — the header bar in four colour states
+# Shared chrome pieces
 # ---------------------------------------------------------------------------
 
 
-def render_hero(out: Path, scale: int = 1) -> None:
-    width, height = 1200, 380
+def draw_header_row(image: Image.Image, draw: ImageDraw.ImageDraw, y: int, ratio: float,
+                    value: str, width: int = 1200):
+    """One real header row: title, mode, cost button, meter and overflow."""
+    draw.rectangle((0, y, width, y + 48), fill=BG)
+    draw.line((0, y + 48, width, y + 48), fill=BORDER, width=1)
+
+    title_cn, title_latin = fonts(15)
+    meta_cn, meta_latin = fonts(13)
+
+    draw.text((40, y + 15), "usage-bar #1", font=title_latin, fill=TEXT)
+    draw.ellipse((200, y + 19, 212, y + 31), outline=MUTED, width=1)
+    draw.text((220, y + 15), "创造模式", font=meta_cn, fill=MUTED)
+
+    draw.rounded_rectangle((320, y + 9, 404, y + 37), radius=5, outline=BORDER, width=1)
+    draw.text((336, y + 15), "费用明细", font=meta_cn, fill=MUTED)
+    draw.text((430, y + 15), "累计计费输入 Tokens", font=meta_cn, fill=MUTED)
+
+    track_x, track_w, track_h = 640, 250, 12
+    track_y = y + 18
+    draw.rounded_rectangle((track_x, track_y, track_x + track_w, track_y + track_h),
+                           radius=track_h // 2, fill=TRACK)
+    for start, end, color in ((0.0, 0.40, GREEN), (0.60, 0.80, WARN), (0.80, 1.0, DANGER)):
+        layer, left = zone_layer(track_w, track_h, start, end, color, 140)
+        if layer is not None:
+            image.alpha_composite(layer, (track_x + left, track_y))
+    fill_w = max(2, int(round(track_w * ratio)))
+    draw.rounded_rectangle((track_x, track_y, track_x + fill_w, track_y + track_h),
+                           radius=track_h // 2, fill=color_for(ratio))
+    draw.text((track_x + track_w + 20, y + 15), value, font=meta_latin, fill=TEXT)
+    draw.text((width - 58, y + 13), "…", font=meta_cn, fill=SUBTLE)
+
+
+def draw_tab_row(image: Image.Image, draw: ImageDraw.ImageDraw, y: int, width: int = 1200):
+    draw.rectangle((0, y, width, y + 30), fill=BG)
+    draw.line((0, y + 30, width, y + 30), fill=BORDER, width=1)
+    cn, _ = fonts(13)
+    x = 40
+    for index, label in enumerate(["对话", "轨迹", "上下文", "上下文", "编队", "…"]):
+        draw.text((x, y + 7), label, font=cn, fill=TABBLUE if index == 0 else MUTED)
+        if index == 0:
+            draw.rectangle((x, y + 27, x + 24, y + 30), fill=TABBLUE)
+        x += 70 if index < 2 else 60
+
+
+def draw_warn_chip(image: Image.Image, draw: ImageDraw.ImageDraw, y: int, progress: float,
+                   clicked: bool, width: int = 1100):
+    """The yellow banner, either at rest (button) or while backfilling (bar + cancel)."""
+    cn, _ = fonts(13)
+    small_cn, _ = fonts(12)
+    x0, x1 = 200, 900
+    draw.rounded_rectangle((x0, y, x1, y + 44), radius=7, fill=WARN_BG, outline=WARN, width=1)
+
+    cx, cy = 224, y + 22
+    draw.polygon([(cx, cy - 9), (cx + 10, cy + 8), (cx - 10, cy + 8)], fill=WARN)
+    draw.rectangle((cx - 1, cy - 3, cx + 1, cy + 3), fill=WARN_BG)
+    draw.rectangle((cx - 1, cy + 5, cx + 1, cy + 6), fill=WARN_BG)
+    draw.text((x0 + 36, y + 14), "dsh-usage-bar：当前统计只包含插件启用后新增的 tokens",
+              font=cn, fill=TEXT)
+
+    if not clicked:
+        draw.rounded_rectangle((x1 - 140, y + 8, x1 - 12, y + 36), radius=5, outline=WARN, width=1)
+        draw.text((x1 - 126, y + 14), "统计历史Tokens", font=small_cn, fill=WARN)
+        return
+
+    bar_x, bar_y, bar_w, bar_h = x1 - 270, y + 17, 140, 10
+    draw.rounded_rectangle((bar_x, bar_y, bar_x + bar_w, bar_y + bar_h),
+                           radius=bar_h // 2, fill=TRACK)
+    draw.rounded_rectangle((bar_x, bar_y, bar_x + int(bar_w * progress), bar_y + bar_h),
+                           radius=bar_h // 2, fill=WARN)
+    draw.text((bar_x + bar_w + 8, y + 13), f"{int(progress * 100)}%", font=small_cn, fill=WARN)
+    draw.rounded_rectangle((x1 - 96, y + 8, x1 - 12, y + 36), radius=5, outline=WARN, width=1)
+    draw.text((x1 - 78, y + 14), "取消", font=small_cn, fill=WARN)
+
+
+# ---------------------------------------------------------------------------
+# Illustrations
+# ---------------------------------------------------------------------------
+
+
+def render_hero(out: Path):
+    """Four real header rows at 25 / 50 / 70 / 92 percent."""
+    width, height = 1200, 330
     image = Image.new("RGBA", (width, height), BG)
     draw = ImageDraw.Draw(image)
-    title_font, _ = fonts(28)
-    label_font, _ = fonts(20)
-    value_font, _ = fonts(18, 18)
-    small_font, _ = fonts(15, 15)
-
-    draw.text((40, 22), "顶栏进度条：颜色随累计输入比例变化", font=title_font, fill=TEXT)
-    draw.text((40, 60), "示意图，不是真实截图", font=small_font, fill=MUTED)
+    small_cn, _ = fonts(12)
 
     rows = [
-        ("25%  ·  绿色", 0.25, GREEN, "125M / 500M · 25.0%"),
-        ("50%  ·  白色", 0.50, WHITE, "250M / 500M · 50.0%"),
-        ("70%  ·  黄色", 0.70, WARN, "350M / 500M · 70.0%"),
-        ("92%  ·  红色", 0.92, DANGER, "460M / 500M · 92.0%"),
+        (0.25, "125M / 500M · 25.0%"),
+        (0.50, "250M / 500M · 50.0%"),
+        (0.70, "350M / 500M · 70.0%"),
+        (0.92, "460M / 500M · 92.0%"),
     ]
+    for index, (ratio, value) in enumerate(rows):
+        draw_header_row(image, draw, 40 + index * 62, ratio, value, width)
 
-    track_x, track_w, track_h = 320, 560, 22
-    for index, (label, ratio, color, value) in enumerate(rows):
-        y = 100 + index * 66
-        draw.text((40, y - 4), label, font=label_font, fill=color if color != WHITE else TEXT)
-
-        track_box = (track_x, y, track_x + track_w, y + track_h)
-        draw.rounded_rectangle(track_box, radius=track_h // 2, fill=TRACK)
-
-        # Warning zones, same placement as the real component: green 0–40%,
-        # warn 60–80%, danger 80–100%. The solid fill covers them afterwards.
-        for start, end, band_color in ((0.0, 0.40, GREEN), (0.60, 0.80, WARN), (0.80, 1.0, DANGER)):
-            band, left = zone_layer(track_w, track_h, start, end, band_color, 130)
-            image.alpha_composite(band, (track_x + left, y))
-
-        # The solid fill, drawn last so it covers the hatched zones.
-        fill_w = max(2, int(round(track_w * ratio)))
-        draw.rounded_rectangle((track_x, y, track_x + fill_w, y + track_h), radius=track_h // 2, fill=color)
-
-        draw.text((track_x + track_w + 24, y - 2), value, font=value_font, fill=TEXT)
-
-    draw.text((40, height - 34), "绿 <40%  ·  白 40–60%  ·  黄 ≥ warn（默认 60%）  ·  红 ≥ danger（默认 80%）", font=small_font, fill=MUTED)
+    draw.text((40, height - 28),
+              "绿 <40%  ·  白 40–60%  ·  黄 ≥ warn（默认 60%）  ·  红 ≥ danger（默认 80%）  ·  示意图 · 按实际界面绘制",
+              font=small_cn, fill=MUTED)
     image.convert("RGB").save(out, "PNG")
 
 
-# ---------------------------------------------------------------------------
-# sidebar.png — session rows in four states
-# ---------------------------------------------------------------------------
-
-
-def render_sidebar(out: Path) -> None:
-    width, height = 900, 420
+def render_sidebar(out: Path):
+    """Only the two session states, stacked: normal above, disabled below."""
+    width, height = 900, 220
     image = Image.new("RGBA", (width, height), BG)
     draw = ImageDraw.Draw(image)
-    title_font, _ = fonts(28)
-    row_font, _ = fonts(20)
-    small_font, _ = fonts(15, 15)
-    num_font, _ = fonts(17, 17)
+    title_cn, _ = fonts(14)
+    row_cn, _ = fonts(15)
+    small_cn, _ = fonts(12)
 
-    draw.text((40, 22), "侧栏会话标题着色：按该会话的累计输入", font=title_font, fill=TEXT)
-    draw.text((40, 60), "示意图，不是真实截图", font=small_font, fill=MUTED)
+    draw.text((40, 18), "工作区", font=title_cn, fill=TEXT)
+    for x in (780, 812, 844):
+        draw.rectangle((x, 18, x + 14, 32), outline=MUTED, width=1)
+    draw.line((0, 48, width, 48), fill=BORDER, width=1)
 
-    rows = [
-        ("Create #4", GREEN, "8.2%"),
-        ("Create #3", WARN, "67.0%"),
-        ("Create #2", DANGER, "88.4%"),
-        ("Create #1（标记停用）", MUTED, "—"),
-    ]
+    def stop_button(cx: int, cy: int, color: str = MUTED):
+        radius = 7
+        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=color, width=1)
+        draw.line((cx - radius + 2, cy + radius - 2, cx + radius - 2, cy - radius + 2),
+                  fill=color, width=1)
 
-    for index, (text, color, pct) in enumerate(rows):
-        y = 100 + index * 74
-        draw.rounded_rectangle((40, y, 860, y + 56), radius=8, fill=PANEL, outline=BORDER)
-        disabled = index == len(rows) - 1
+    def dots(cx: int, cy: int, color: str = MUTED):
+        for dx in (-5, 0, 5):
+            draw.ellipse((cx + dx - 1, cy - 1, cx + dx + 1, cy + 1), fill=color)
+
+    def archive(cx: int, cy: int, color: str = MUTED):
+        draw.rectangle((cx - 6, cy - 6, cx + 6, cy + 3), outline=color, width=1)
+        draw.line((cx - 6, cy - 2, cx + 6, cy - 2), fill=color, width=1)
+        draw.line((cx - 3, cy + 3, cx + 3, cy + 3), fill=color, width=1)
+
+    def star(cx: int, cy: int, color: str = MUTED):
+        points = []
+        for index in range(10):
+            angle = -math.pi / 2 + index * math.pi / 5
+            radius = 8 if index % 2 == 0 else 3.4
+            points.append((cx + math.cos(angle) * radius, cy + math.sin(angle) * radius))
+        draw.polygon(points, outline=color)
+
+    def row(y: int, disabled: bool):
+        if not disabled:
+            draw.rounded_rectangle((64, y - 5, width - 40, y + 27), radius=6, fill=PANEL)
+        title_color = MUTED if disabled else TEXT
+        button_x = width - 210
+        stop_button(button_x, y + 10, WARN if disabled else MUTED)
+        draw.text((88, y), "usage-bar", font=row_cn, fill=title_color)
+        body_right = 88 + draw.textlength("usage-bar", font=row_cn)
         if disabled:
-            # Dimmed body with a strikethrough; the trailing #N keeps its colour.
-            draw.text((64, y + 15), "Create", font=row_font, fill=MUTED)
-            body_right = 64 + draw.textlength("Create", font=row_font)
-            draw.line([(64, y + 28), (body_right, y + 28)], fill=MUTED, width=2)
-            draw.text((body_right + 8, y + 15), "#1", font=num_font, fill=GREEN)
-            draw.text((760, y + 17), "已停用", font=small_font, fill=MUTED)
-        else:
-            draw.text((64, y + 15), text, font=row_font, fill=color)
-            draw.text((760, y + 17), pct, font=small_font, fill=color)
+            draw.line((88, y + 11, body_right, y + 11), fill=MUTED, width=2)
+        draw.text((body_right + 6, y), "#1", font=row_cn, fill=title_color)
 
-    draw.text((40, height - 30), "warnColor / dangerColor 可在 tint.json 修改；停用只影响显示，不删除会话。", font=small_font, fill=MUTED)
+        dots(button_x + 48, y + 10)
+        archive(button_x + 96, y + 10)
+        star(button_x + 144, y + 10)
+
+    row(76, disabled=False)
+    row(144, disabled=True)
+
+    draw.text((40, height - 26),
+              "∅ 按钮切换停用；停用只影响显示，不删除会话。  ·  示意图 · 按实际界面绘制",
+              font=small_cn, fill=MUTED)
     image.convert("RGB").save(out, "PNG")
 
 
-# ---------------------------------------------------------------------------
-# backfill.png — warning chip and progress states
-# ---------------------------------------------------------------------------
-
-
-def render_backfill(out: Path) -> None:
+def render_backfill(out: Path):
+    """Real header + tab row, with the banner at rest and while scanning."""
     width, height = 1100, 340
     image = Image.new("RGBA", (width, height), BG)
     draw = ImageDraw.Draw(image)
-    title_font, _ = fonts(28)
-    label_font, _ = fonts(19)
-    small_font, _ = fonts(15, 15)
-    button_font, _ = fonts(17)
+    small_cn, _ = fonts(12)
 
-    draw.text((40, 22), "旧对话首次启用：警告与回填进度", font=title_font, fill=TEXT)
-    draw.text((40, 60), "示意图，不是真实截图", font=small_font, fill=MUTED)
+    draw_header_row(image, draw, 0, 0.248, "124M / 500M · 24.8%", width)
+    draw_tab_row(image, draw, 48, width)
+    draw_warn_chip(image, draw, 118, 0.42, False, width)
+    draw_warn_chip(image, draw, 186, 0.42, True, width)
 
-    # State 1: warning banner (matches the real floating banner).
-    chip_box = (40, 100, 880, 156)
-    draw.rounded_rectangle(chip_box, radius=8, fill=PANEL, outline=WARN)
-    triangle = [(63, 112), (81, 140), (45, 140)]
-    draw.polygon(triangle, fill=WARN)
-    draw.rectangle((61, 121, 65, 130), fill="#3d2b00")
-    draw.ellipse((61, 133, 65, 137), fill="#3d2b00")
-    draw.text(
-        (94, 116),
-        "dsh-usage-bar：当前统计只包含插件启用后新增的 tokens",
-        font=label_font,
-        fill=TEXT,
-    )
-    draw.rounded_rectangle((714, 110, 862, 146), radius=6, fill="#21262d", outline=BORDER)
-    draw.text((728, 116), "统计历史Tokens", font=button_font, fill=TEXT)
-
-    # State 2: real progress + cancel.
-    draw.text((40, 190), "统计中 · 进度条按后端真实扫描进度增长", font=label_font, fill=TEXT)
-    bar_box = (40, 226, 660, 236)
-    draw.rounded_rectangle(bar_box, radius=5, fill=TRACK)
-    draw.rounded_rectangle((40, 226, 40 + int(620 * 0.42), 236), radius=5, fill=WARN)
-    draw.text((676, 218), "42%", font=label_font, fill=WARN)
-    draw.rounded_rectangle((720, 212, 786, 248), radius=6, fill="#21262d", outline=BORDER)
-    draw.text((736, 218), "取消", font=button_font, fill=TEXT)
-
-    draw.text((40, 266), "完成后显示「完成」约 1 秒，警告条自动消失，顶栏显示该会话的真实累计总量。", font=small_font, fill=MUTED)
-    draw.text((40, 296), "回填只扫描当前会话，不回溯其它会话；超过 200MB 的日志会提示不支持。", font=small_font, fill=MUTED)
+    draw.text((40, 262),
+              "完成后显示「完成」约 1 秒，警告条自动消失，顶栏显示该会话的真实累计总量。",
+              font=small_cn, fill=MUTED)
+    draw.text((40, 292),
+              "回填只扫描当前会话，不回溯其它会话；超过 200MB 的日志会提示不支持。  ·  示意图 · 按实际界面绘制",
+              font=small_cn, fill=MUTED)
     image.convert("RGB").save(out, "PNG")
 
 
+def render_handoff(out: Path):
+    """The `/` command menu, with the two handoff commands highlighted."""
+    width, height = 1008, 532
+    image = Image.new("RGB", (width, height), BG)
+    draw = ImageDraw.Draw(image)
+    label_cn, _ = fonts(13)
+    small_cn, small_latin = fonts(11, 11)
+    title_cn, _ = fonts(12)
+
+    draw.text((24, 12), "指令", font=title_cn, fill=MUTED)
+    rows = [
+        ("权限", "切换权限预设（沙箱模式与审批策略）", False),
+        ("模型", "选择本会话使用的模型", False),
+        ("下载日志", "将当前会话内容导出为 ZIP", False),
+        ("acp", "Show bili context-compression status", False),
+        ("acp-cache", "Prompt-cache reconciliation", False),
+        ("audio-doctor", "自检引擎、Python、临时目录与模型状态", False),
+        ("audio-install", "安装/修复独立 Engine（约 600 MB）", False),
+        ("audio-status", "查看 dsh-soundcheck 引擎状态", False),
+        ("handoff", "交接并新开对话；生成交接文件并在新对话读取", True),
+        ("handoff-file", "只生成交接文件（不改动对话）", True),
+        ("mnemon", "查看、召回或管理 Mnemon 外置记忆", False),
+    ]
+
+    y = 40
+    row_h = 38
+    for key, desc, highlight in rows:
+        if highlight:
+            draw.rectangle((16, y, width - 16, y + row_h), fill=WARN_BG)
+            draw.rectangle((16, y, 19, y + row_h), fill=WARN)
+        draw.text((36, y + 10), key, font=label_cn, fill=WARN if highlight else TEXT)
+
+        text = desc
+        max_width = width - 250
+        while draw.textlength(text, font=small_cn) > max_width and len(text) > 6:
+            text = text[:-2]
+        if text != desc:
+            text = text.rstrip("，。；…") + "…"
+        text_width = draw.textlength(text, font=small_cn)
+        draw.text((width - 24 - text_width, y + 12), text, font=small_cn, fill=MUTED)
+        y += row_h
+
+    draw.rounded_rectangle((16, 470, width - 16, 520), radius=10, fill=PANEL,
+                           outline=BORDER, width=1)
+    draw.text((32, 480), "发消息或创建任务，/ 调用命令，@ 文件或对话",
+              font=small_cn, fill=SUBTLE)
+    draw.text((32, 501), "+", font=label_cn, fill=MUTED)
+    draw.text((56, 501), "@ 工作区内修改", font=small_cn, fill=MUTED)
+    draw.text((188, 501), "/", font=small_cn, fill=MUTED)
+    draw.text((width - 232, 501), "DeepSeek-V4.1-Flash", font=small_latin, fill=TEXT)
+    draw.rounded_rectangle((width - 72, 494, width - 34, 517), radius=11, fill="#2f4f8f")
+    draw.text((width - 58, 498), "↑", font=small_cn, fill=WHITE)
+
+    image.save(out, "PNG")
+
+
 # ---------------------------------------------------------------------------
-# CLI
+# Entry point
 # ---------------------------------------------------------------------------
 
 
-def check() -> int:
-    cn, latin = fonts(20)
-    print(f"cn font: {getattr(cn, 'path', 'Pillow default')}")
-    print(f"latin font: {getattr(latin, 'path', 'Pillow default')}")
-    if isinstance(cn, ImageFont.ImageFont) and not isinstance(cn, ImageFont.FreeTypeFont):
-        print("warning: no CJK font found; Chinese text will render as boxes", file=sys.stderr)
+def check(out_dir: Path):
+    missing = [name for name in ("hero.png", "sidebar.png", "backfill.png", "handoff.png")
+               if not (out_dir / name).is_file()]
+    if missing:
+        print("missing:", ", ".join(missing))
         return 1
+    print(f"ok: {out_dir} has hero.png, sidebar.png, backfill.png, handoff.png")
     return 0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Render the dsh-usage-bar README diagrams.")
-    parser.add_argument("--out-dir", default="docs/assets", help="output directory (default: docs/assets)")
-    parser.add_argument("--check", action="store_true", help="only verify fonts and the output directory")
-    args = parser.parse_args()
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Render dsh-usage-bar README images")
+    parser.add_argument("--out-dir", default="docs/assets", type=Path)
+    parser.add_argument("--check", action="store_true", help="only verify the images exist")
+    args = parser.parse_args(argv)
 
+    out_dir: Path = args.out_dir
     if args.check:
-        return check()
+        return check(out_dir)
 
-    out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-
     render_hero(out_dir / "hero.png")
     render_sidebar(out_dir / "sidebar.png")
     render_backfill(out_dir / "backfill.png")
-
-    for name in ("hero.png", "sidebar.png", "backfill.png"):
-        path = out_dir / name
-        with Image.open(path) as image:
-            print(f"{path}  {image.width}x{image.height}")
+    render_handoff(out_dir / "handoff.png")
+    print(f"rendered hero.png, sidebar.png, backfill.png, handoff.png in {out_dir}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

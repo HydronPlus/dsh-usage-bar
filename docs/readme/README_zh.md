@@ -1,19 +1,20 @@
 <div align="center">
 
-[English](../../README.md) · **简体中文**
+<img src="../../docs/assets/logo.svg" alt="dsh-usage-bar logo" width="96">
 
 # dsh-usage-bar
-
-<img src="../../docs/assets/logo.svg" alt="dsh-usage-bar logo" width="120">
 
 ### 在 DSH 会话头部显示累计计费输入 token 的常驻进度条。
 
 **在上下文用完之前，先知道它快用完了。**
 
+[![GitHub stars](https://img.shields.io/github/stars/HydronPlus/dsh-usage-bar?style=flat-square&label=stars)](https://github.com/HydronPlus/dsh-usage-bar/stargazers)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-usage-bar?style=flat-square&label=npm%20downloads)](https://www.npmjs.com/package/dsh-usage-bar)
 [![license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](../../LICENSE)
 
-[快速开始](#快速开始) · [功能特性](#功能特性) · [文档](#文档) · [常见问题](#常见问题)
+[English](../../README.md) · **简体中文**
+
+[快速开始](#快速开始) · [功能特性](#功能特性) · [文档](#文档) · [发布记录](https://github.com/HydronPlus/dsh-usage-bar/releases) · [常见问题](#常见问题)
 
 </div>
 
@@ -50,9 +51,9 @@
 
 顶栏进度条随累计计费输入比例变色：低于 40% 绿、40–60% 白、从 `warn` 起黄、从 `danger` 起红。轨道上的斜纹警示区跟随阈值移动，绿色档（0–40%）未覆盖部分显示绿色斜纹。
 
-<img src="../assets/sidebar.png" alt="侧栏会话标题分别显示绿、黄、红，以及一个停用行" width="100%">
+<img src="../assets/sidebar.png" alt="侧栏会话行：未停用与已停用两种状态，右侧为 ∅ 停用按钮" width="100%">
 
-侧栏标题按同一比例着色。最后一行是停用状态：正文压暗、加删除线，结尾的 `#N` 保留原色。
+侧栏会话行右侧的 ∅ 按钮切换停用；停用后标题变灰并加删除线，其余按钮不变。按比例着色见上文。
 
 <img src="../assets/backfill.png" alt="「dsh-usage-bar」警告、「统计历史Tokens」按钮与回填进度条" width="100%">
 
@@ -169,6 +170,8 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 | --- | --- |
 | `/handoff` | 生成本次对话的交接文件 → 新建「原名 #N」对话 → 在新对话草稿里预填「读取 AGENTS、README、MEMORY（若存在）与交接文件」的指令 |
 | `/handoff-file` | 只生成交接文件，不动对话 |
+
+<img src="../assets/handoff.png" alt="「/」命令菜单，handoff 与 handoff-file 两条高亮" width="100%">
 
 标题递增规则：`Create` → `Create #2`，`Create #1` → `Create #2`，`Create #2` → `Create #3`。
 
