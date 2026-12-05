@@ -54,7 +54,7 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 ## 几处容易踩的地方
 
 - **profile 的 package.json 不能带 BOM**，否则 DSH 进入恢复模式。Node 写文件用 `'utf8'`，PowerShell 的 `Out-File` 会加 BOM。
-- **槽位 order 决定顺序**，但只在同一容器内有效。按钮用 `order: -1` 抢到「…」左侧，依赖二者同容器。
+- **槽位 order 决定顺序**，但只在同一容器内有效。按钮注册的槽位 `order: -100` 使其排在「…」左侧；按钮自身的 CSS `order:-1`（`src/client.js:61`）只在动作区内部起作用，二者别混。
 - **侧栏没有标题槽位**，着色只能操作 DOM。行容器 class 含 `sessionRow`，用 `closest` 定位；宿主改版后这里最先失效。
 - **停用状态的标题拆分**会临时改 DOM，每轮 tick 先合并再重拆，属于自愈式 hack。
 - **billion-context 的 18787 端口**只在它运行时可用；读不到就退化为只用 cost-meter 账本，不要当成致命错误。

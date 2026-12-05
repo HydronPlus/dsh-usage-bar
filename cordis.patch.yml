@@ -1,4 +1,4 @@
 # ContextMeter 的 Loader patch：把插件条目插入 profile 的 bundle 栈。
 - insert:
     - id: context-meter
-      name: '@local/context-meter'
+      name: 'dsh-usage-bar'

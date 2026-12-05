@@ -219,7 +219,7 @@ globalThis.document = {
 
 await import('../src/client.js')
 assert.ok(captured, 'client.js 应通过 __ModuleLoader__.load 注册')
-assert.equal(captured.id, '@local/context-meter')
+assert.equal(captured.id, 'dsh-usage-bar')
 
 const fakeReact = {
   createElement: (...args) => ({ type: args[0], props: args[1] }),

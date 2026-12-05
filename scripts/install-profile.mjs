@@ -19,8 +19,8 @@ const ROOT = path.resolve(HERE, '..')
 const PROFILE = process.env.CONTEXT_METER_PROFILE_DIR || path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
 const pkgPath = path.join(PROFILE, 'package.json')
 
-const NAME = '@local/context-meter'
-const LINK = 'link:' + ROOT.split('\\').join('/')
+const NAME = 'dsh-usage-bar'
+const LINK = 'link:' + ROOT.replace(/\\/g, '/')
 const BACKUP_DIR = path.join(ROOT, 'resource', 'backups')
 
 if (!fs.existsSync(pkgPath)) {

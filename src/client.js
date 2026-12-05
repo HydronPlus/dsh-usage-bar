@@ -17,7 +17,7 @@
  * 轨道上叠了 60–80% 黄斜纹、80–100% 红斜纹的警示区，超过 500M 按 100% 显示。
  */
 window.__ModuleLoader__.load({
-  id: '@local/context-meter',
+  id: 'dsh-usage-bar',
   factory(require) {
     const React = require('react')
     const h = React.createElement

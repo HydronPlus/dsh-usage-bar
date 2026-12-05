@@ -1,4 +1,6 @@
-# ContextMeter
+# dsh-usage-bar
+
+> 项目原名 ContextMeter，对外发布名 `dsh-usage-bar`。
 
 在 DSH 会话头部那一行（`Create #1` / `创造模式` / `费用明细` 同一行）显示一条常驻进度条，排在「费用明细」之后、「x 个子智能体」之前：
 
@@ -32,9 +34,27 @@
 
 ## 安装
 
-这是一个本地插件包，不需要发布到 npm。把仓库克隆到任意目录，再把它 link 进 DSH profile。
+三种方式任选一种。装完都要**重启 DSH**（client bundle 在启动时加载，刷新页面不够）。
 
-### 自动安装
+### 从 npm
+
+```bash
+dsh plugin --profile <profile名> add dsh-usage-bar
+```
+
+`<profile名>` 是 `~/.dsh/profiles/` 下的目录名，本机是 `desktop`。
+
+### 从 GitHub
+
+```bash
+dsh plugin --profile <profile名> add github:HydronPlus/dsh-usage-bar
+```
+
+### 本地开发（link）
+
+把仓库克隆到任意目录，再 link 进 DSH profile。
+
+#### 自动安装
 
 ```bash
 node scripts/install-profile.mjs
@@ -47,19 +67,19 @@ profile 路径默认取 `~/.dsh/profiles/desktop`，其它位置用环境变量 
 CONTEXT_METER_PROFILE_DIR=/path/to/profile node scripts/install-profile.mjs
 ```
 
-### 手动安装
+#### 手动安装
 
 在 DSH profile 目录（通常是 `~/.dsh/profiles/desktop`）里：
 
 1. `package.json` 的 `dependencies` 增加（路径换成你克隆到的位置，用正斜杠）：
    ```json
-   "@local/context-meter": "link:<克隆目录>"
+   "dsh-usage-bar": "link:<克隆目录>"
    ```
-2. `package.json` 的 `dsh.profile.bundles` 追加 `"@local/context-meter"`。
+2. `package.json` 的 `dsh.profile.bundles` 追加 `"dsh-usage-bar"`。
 3. 在 profile 目录运行 pnpm install（用 DSH 自带的 node 与 pnpm）：
    ```
-   node "<DSH 安装目录>/resources/runtime/x64/primary-runtime/dependencies/node/bin/node.exe" \
-     "<DSH 安装目录>/resources/runtime/x64/primary-runtime/dependencies/pnpm/bin/pnpm.cjs" install \
+   node "<DSH 安装目录>/resources/runtime/primary-runtime/dependencies/node/bin/node.exe" \
+     "<DSH 安装目录>/resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.cjs" install \
      --config.minimumReleaseAge=0 --registry=https://registry.npmmirror.com
    ```
 4. 重启 DSH（client bundle 在启动时加载，刷新页面不够）。
@@ -130,4 +150,22 @@ CONTEXT_METER_PROFILE_DIR=/path/to/profile node scripts/install-profile.mjs
 
 执行 `/handoff` 之后，**原对话会自动进入标记停用状态**（交给新对话继续，原对话在侧栏一眼可辨）。
 
-实现说明：按钮注册在 `sidebar.workspaces.session.row.action`（该槽位的按钮默认排在「…」之后，用 `order: -1` 抢到最前）。为了让编号不受影响，停用期间会把标题临时拆成「正文」和「编号」两个 span 分别设样式，取消时合并回去；每轮 tick 自愈，React 重建标题后下次会重新拆。
+实现说明：按钮注册在 `sidebar.workspaces.session.row.action`（槽位 `order: -100` 让按钮排在「…」之前；按钮自身再以 CSS `order:-1` 排在该动作区最前）。为了让编号不受影响，停用期间会把标题临时拆成「正文」和「编号」两个 span 分别设样式，取消时合并回去；每轮 tick 自愈，React 重建标题后下次会重新拆。
+
+## 发布
+
+发布前检查：
+
+1. `package.json` 的 `name`、`cordis.patch.yml` 的 `name`、`src/client.js` 里 `__ModuleLoader__.load({ id })` 三处必须是同一个字符串 `dsh-usage-bar`。加载器按**包名**匹配模块工厂，三者不一致时会二次拉取同一个 bundle 并抛 `duplicate factory registration`，表现为启动横幅 `web boot: … did not activate`。
+2. `npm pack --dry-run` 核对包内容（`files` 白名单，不含 `memory/`、`resource/`、`node_modules/`）。
+3. `node tests/smoke.mjs` 全绿。
+
+发布：
+
+```bash
+npm publish --registry=https://registry.npmjs.org
+git tag v0.1.0
+git push origin main --tags
+```
+
+npm 发布必须走官方源，npmmirror 等镜像只能读不能发。
