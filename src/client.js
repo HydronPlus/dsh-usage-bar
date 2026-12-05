@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-usage-bar',
   factory(require) {
     const React = require('react')
+    const ReactDOM = require('react-dom')
     const h = React.createElement
 
     /** 配置拉不到时的兜底上限：500M（十进制，token 计数口径）。 */
@@ -60,6 +61,16 @@ window.__ModuleLoader__.load({
 .__cm-progress-track{width:56px;height:4px;border-radius:2px;background:rgba(230,167,0,.25);overflow:hidden}
 .__cm-progress-fill{display:block;height:100%;background:#e6a700;transition:width .2s linear}
 .__cm-progress-pct{font-variant-numeric:tabular-nums}
+.__cm-banner{position:fixed;left:50%;transform:translateX(-50%);z-index:900;
+  display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:8px;
+  background:rgba(43,36,24,.96);border:1px solid rgba(230,167,0,.55);
+  color:#e6a700;font-size:12px;line-height:18px;white-space:nowrap;
+  box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:auto}
+.__cm-banner-text{opacity:.92}
+.__cm-banner-btn{padding:0 8px;border:1px solid rgba(230,167,0,.45);border-radius:4px;
+  background:transparent;color:inherit;font:inherit;font-size:11px;line-height:16px;cursor:pointer}
+.__cm-banner-btn:hover{background:rgba(230,167,0,.18)}
+.__cm-banner-busy{opacity:.7;cursor:default}
 .__cm-off{display:inline-flex;align-items:center;justify-content:center;
   width:20px;height:20px;padding:0;margin:0 2px 0 0;border:0;border-radius:4px;
   background:transparent;color:inherit;opacity:.55;cursor:pointer;
@@ -69,7 +80,7 @@ window.__ModuleLoader__.load({
 .__cm-off:hover{opacity:1;background:rgba(128,128,128,.2)}
 .__cm-off-on{opacity:.95;color:#c9a227}
 .__cm-off-on:hover{opacity:1;color:#e0b62e}
-@media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}}
+@media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
 `
 
 
@@ -320,6 +331,15 @@ window.__ModuleLoader__.load({
       return pct + '%'
     }
 
+    /**
+     * 对话区上方悬浮警告条的 top：以 View tab 行底部为基准再加 10px。
+     * 量不到 tab 行（新会话页等）时回退 48px，避免掉到屏幕外。
+     */
+    function bannerTop(tablistBottom) {
+      const bottom = Number(tablistBottom)
+      return Math.max(48, Math.round((Number.isFinite(bottom) ? bottom : 0) + 10))
+    }
+
     function errorText(err) {
       if (err && err.message) return String(err.message)
       return String(err || '回填失败')
@@ -348,6 +368,23 @@ window.__ModuleLoader__.load({
       const [refresh, setRefresh] = React.useState(0)
       const [backfill, setBackfill] = React.useState(null)
       const backfillTimer = React.useRef(0)
+      const [bannerTopPx, setBannerTopPx] = React.useState(48)
+
+      // 警告条挂在对话区上方：测量 View tab 行底部，窗口变化或布局重建时重算。
+      React.useEffect(() => {
+        const measure = () => {
+          const tabs = document.querySelector('[role="tablist"]')
+          const rect = tabs ? tabs.getBoundingClientRect() : null
+          setBannerTopPx(rect && rect.bottom > 0 ? bannerTop(rect.bottom) : 48)
+        }
+        measure()
+        const timer = window.setInterval(measure, 1000)
+        window.addEventListener('resize', measure)
+        return () => {
+          window.clearInterval(timer)
+          window.removeEventListener('resize', measure)
+        }
+      }, [])
 
       React.useEffect(() => {
         setBackfill(null)
@@ -512,8 +549,8 @@ window.__ModuleLoader__.load({
       }
 
       const data = state.data
-      const migration = state.meta && state.meta.migration
-      const showWarn = Boolean(state.status === 'ok' && migration && migration.needed)
+      // 本版常驻：当前会话拿到 stats 就显示，不依赖旧对话判定。
+      const showWarn = state.status === 'ok' && Boolean(sessionId)
       if (state.status !== 'ok' || !data) {
         const reasons = {
           'no-session-id': '拿不到本会话 id',
@@ -620,41 +657,34 @@ window.__ModuleLoader__.load({
           h('span', { className: '__cm-num', style: { color } }, pctRaw.toFixed(1) + '%'),
         ),
         showWarn
-          ? h(
-              'span',
-              {
-                className: '__cm-warn',
-                title: '当前统计只包含插件安装后新增的 tokens；点击右侧按钮可补算此前的用量。',
-              },
-              h(WarnIcon, null),
-              h('span', { className: '__cm-warn-text' }, WARN_TEXT),
-              backfillRunning
-                ? h(
-                    'span',
-                    { className: '__cm-progress' },
-                    h(
-                      'span',
-                      { className: '__cm-progress-track' },
-                      h('span', {
-                        className: '__cm-progress-fill',
-                        style: { width: progressText(backfill.progress) },
-                      }),
+          ? ReactDOM.createPortal(
+              h(
+                'div',
+                {
+                  className: '__cm-banner',
+                  role: 'status',
+                  style: { top: bannerTopPx + 'px' },
+                  title: '当前统计只包含插件启用后新增的 tokens；点击「统计此前」可补算此前的用量。',
+                },
+                h(WarnIcon, null),
+                h('span', { className: '__cm-banner-text' }, WARN_TEXT + '：当前统计只包含插件启用后新增的 tokens'),
+                backfillRunning
+                  ? h('span', { className: '__cm-banner-btn __cm-banner-busy' }, '统计中…')
+                  : h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: '__cm-banner-btn',
+                        onClick: startBackfill,
+                        title:
+                          backfill && backfill.status === 'error'
+                            ? backfill.error
+                            : '扫描该对话历史，把此前的 tokens 补进累计',
+                      },
+                      backfill && backfill.status === 'error' ? '重试' : BACKFILL_LABEL,
                     ),
-                    h('span', { className: '__cm-progress-pct' }, progressText(backfill.progress)),
-                  )
-                : h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: '__cm-warn-btn',
-                      onClick: startBackfill,
-                      title:
-                        backfill && backfill.status === 'error'
-                          ? backfill.error
-                          : '扫描该对话历史，把此前的 tokens 补进累计',
-                    },
-                    backfill && backfill.status === 'error' ? '重试' : BACKFILL_LABEL,
-                  ),
+              ),
+              document.body,
             )
           : null,
       )
@@ -1264,6 +1294,7 @@ window.__ModuleLoader__.load({
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,
       progressText,
+      bannerTop,
     }
     RowTint.derive = { sidOf, normId, paintRow }
     DisableToggle.derive = { sidOf, toggleDisabled, disabledSet }

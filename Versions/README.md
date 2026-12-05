@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 当前开发版：`A-v0.1.0`（Alpha Release）
+- 当前开发版：`A-v0.1.1`（Alpha Release）
 - 最近发布版：`R-v0.1.0`（Official Release，npm `0.1.0` / tag `v0.1.0`）
 - 下一次公开测试目标：`B-v0.2.0`（Beta Release）
 
@@ -12,7 +12,8 @@
 
 | 版本名称 | 版本号 | 日期 | 状态 | 日志 | Release |
 | --- | --- | --- | --- | --- | --- |
-| Alpha Release | A-v0.1.0 | 2026-12-05 | 开发中 | [A-v0.1.0](Alpha%20Release/A-v0.1.0.md) | — |
+| Alpha Release | A-v0.1.1 | 2026-12-05 | 开发中 | [A-v0.1.1](Alpha%20Release/A-v0.1.1.md) | — |
+| Alpha Release | A-v0.1.0 | 2026-12-05 | 历史 | [A-v0.1.0](Alpha%20Release/A-v0.1.0.md) | — |
 | Official Release | R-v0.1.0 | 2026-12-05 | 已发布 | [R-v0.1.0](Official%20Release/R-v0.1.0.md) | [tag v0.1.0](https://github.com/HydronPlus/dsh-usage-bar/tree/v0.1.0) |
 
 ## 命名
@@ -27,8 +28,8 @@
 ## 如何新增
 
 ```bash
-node scripts/version.mjs new A 0.1.1
-# 同时把 package.json.version 改成 0.1.1
+node scripts/version.mjs new A 0.1.2
+# 同时把 package.json.version 改成 0.1.2
 node scripts/version.mjs check
 ```
 

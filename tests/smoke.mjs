@@ -255,6 +255,7 @@ const fakeReact = {
 }
 const mod = captured.factory((name) => {
   if (name === 'react') return fakeReact
+  if (name === 'react-dom') return { createPortal: (node) => node }
   throw new Error('unexpected require: ' + name)
 })
 assert.deepEqual(mod.inject, ['slots'])
@@ -328,7 +329,10 @@ assert.ok(boot.includes('AGENTS.md（若存在）'), '引导清单应标注项�
 assert.equal(helpers.warnText(), '仅计入新增', '顶栏警告文案')
 assert.equal(helpers.backfillLabel(), '统计此前', '回填按钮文案')
 assert.equal(helpers.progressText(0.456), '46%', '回填进度应按百分比取整')
-console.log('client ok: helpers clamp/zone/green/bootstrap/backfill')
+assert.equal(helpers.bannerTop(0), 48, '量不到 tab 行时回退 48px')
+assert.equal(helpers.bannerTop(52), 62, '警告条应在 tab 行下方 10px')
+assert.equal(helpers.bannerTop(undefined), 48, '非数字回落 48px')
+console.log('client ok: helpers clamp/zone/green/banner/bootstrap/backfill')
 
 // 自采用量存储：纯累加、非法值忽略、落盘后可重新加载
 const { createUsageStore, foldUsage, toInputTokens } = await import('../src/lib/usage-store.js')

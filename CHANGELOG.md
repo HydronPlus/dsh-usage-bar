@@ -2,7 +2,7 @@
 
 本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
-## [Unreleased]
+## [0.1.1] — 2026-12-05
 
 ### 变更
 
@@ -20,6 +20,7 @@
 - 进度条绿色档（0–40%）的未覆盖部分加上与警示区同角度、同节奏的绿色斜纹；填充条本身保持实心。
 - 新增自采用量数据源：host 监听 DSH `session/event` 的 `assistant/message`，把 `usage` 累加到 `~/.dsh/storages/dsh-usage-bar/usage.json`；cost-meter 与 billion-context 都缺失时进度条仍有数据，三源合并取较大值。
 - 新增旧对话回填：自采没有历史时，顶栏显示「仅计入新增」警告；点「统计此前」扫描该会话 zstd 日志、把历史用量补进基线并置 `historyApplied`，完成后警告消失、累计值显示总量。新增 `POST/GET /context-meter/backfill` 与 `src/lib/usage-backfill.js`、`src/lib/usage-migration.js`。
+- 「仅计入新增」警告从顶栏移到对话区上方居中，位置对齐 DSH 的「会话已归档」提示；本版常驻显示，回填进行中只显示「统计中…」，暂不显示进度条。
 
 ### 修复
 

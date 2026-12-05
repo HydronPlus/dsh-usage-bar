@@ -32,7 +32,7 @@
 
 ### 自采用量（兜底）
 
-`~/.dsh/storages/dsh-usage-bar/usage.json`。host 监听 DSH 的 `session/event`，取 `assistant/message` 的 `data.usage`（`inputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens`），按 sessionId 累加；500ms 防抖，原子写（tmp + rename），落盘失败只记 `lastError`，不影响查询。它只统计插件装上之后产生的用量，不回溯历史；`toInputTokens = input + cacheRead`，与账本口径一致。cost-meter 和 billion-context 都不可用时，这一源让进度条仍有数字。旧对话首次被自采到时，stats 返回 `migration.needed`，顶栏显示「仅计入新增」警告；点「统计此前」调用 `POST /context-meter/backfill`，host 扫描该会话日志、把历史累加进基线并置 `historyApplied=true`，完成后警告消失。
+`~/.dsh/storages/dsh-usage-bar/usage.json`。host 监听 DSH 的 `session/event`，取 `assistant/message` 的 `data.usage`（`inputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens`），按 sessionId 累加；500ms 防抖，原子写（tmp + rename），落盘失败只记 `lastError`，不影响查询。它只统计插件装上之后产生的用量，不回溯历史；`toInputTokens = input + cacheRead`，与账本口径一致。cost-meter 和 billion-context 都不可用时，这一源让进度条仍有数字。旧对话首次被自采到时，stats 返回 `migration.needed`，对话区上方显示「仅计入新增」警告（本版常驻，暂不含进度条）；点「统计此前」调用 `POST /context-meter/backfill`，host 扫描该会话日志、把历史累加进基线并置 `historyApplied=true`，完成后警告消失。
 
 ### 合并
 
@@ -163,7 +163,7 @@
 
 1. **cost-meter 账本** `~/.dsh/storages/cost-meter/ledger.json`：`days[].sessions[]` 里每天记一行，累加 `input + cacheRead`。覆盖全部历史会话（266 个），不依赖 billion-context 是否见过。
 2. **billion-context 实时统计** `/__bili/stats` 的 `inputTokens`：只覆盖本进程见过的会话，做补充。
-3. **插件自采** `~/.dsh/storages/dsh-usage-bar/usage.json`：监听 `assistant/message` 的 `data.usage` 累加，只统计装上之后的用量；前两条都不可用时仍能让侧栏着色工作。旧对话可在顶栏点「统计此前」补算历史。
+3. **插件自采** `~/.dsh/storages/dsh-usage-bar/usage.json`：监听 `assistant/message` 的 `data.usage` 累加，只统计装上之后的用量；前两条都不可用时仍能让侧栏着色工作。旧对话可在对话区上方点「统计此前」补算历史。
 
 阈值和颜色在 `tint.json`（`warn` / `danger` / `window` / `warnColor` / `dangerColor`），host 每次请求都重新读文件并校验颜色格式，浏览器端每 5 秒拉一次，所以改文件即可热调；`window` 同时驱动顶栏百分比、预警点和侧栏标题着色。
 
