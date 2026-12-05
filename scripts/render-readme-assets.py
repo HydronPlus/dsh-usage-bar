@@ -220,25 +220,32 @@ def render_backfill(out: Path) -> None:
     draw.text((40, 22), "旧对话首次启用：警告与回填进度", font=title_font, fill=TEXT)
     draw.text((40, 60), "示意图，不是真实截图", font=small_font, fill=MUTED)
 
-    # State 1: warning chip.
-    chip_box = (40, 100, 660, 152)
+    # State 1: warning banner (matches the real floating banner).
+    chip_box = (40, 100, 880, 156)
     draw.rounded_rectangle(chip_box, radius=8, fill=PANEL, outline=WARN)
     triangle = [(63, 112), (81, 140), (45, 140)]
     draw.polygon(triangle, fill=WARN)
     draw.rectangle((61, 121, 65, 130), fill="#3d2b00")
     draw.ellipse((61, 133, 65, 137), fill="#3d2b00")
-    draw.text((94, 114), "仅计入新增", font=label_font, fill=TEXT)
-    draw.rounded_rectangle((220, 110, 340, 142), radius=6, fill="#21262d", outline=BORDER)
-    draw.text((238, 115), "统计此前", font=button_font, fill=TEXT)
+    draw.text(
+        (94, 116),
+        "dsh-usage-bar：当前统计只包含插件启用后新增的 tokens",
+        font=label_font,
+        fill=TEXT,
+    )
+    draw.rounded_rectangle((714, 110, 862, 146), radius=6, fill="#21262d", outline=BORDER)
+    draw.text((728, 116), "统计历史Tokens", font=button_font, fill=TEXT)
 
-    # State 2: progress.
-    draw.text((40, 190), "已计入新增 · 正在回填该会话历史", font=label_font, fill=TEXT)
+    # State 2: real progress + cancel.
+    draw.text((40, 190), "统计中 · 进度条按后端真实扫描进度增长", font=label_font, fill=TEXT)
     bar_box = (40, 226, 660, 236)
     draw.rounded_rectangle(bar_box, radius=5, fill=TRACK)
     draw.rounded_rectangle((40, 226, 40 + int(620 * 0.42), 236), radius=5, fill=WARN)
     draw.text((676, 218), "42%", font=label_font, fill=WARN)
+    draw.rounded_rectangle((720, 212, 786, 248), radius=6, fill="#21262d", outline=BORDER)
+    draw.text((736, 218), "取消", font=button_font, fill=TEXT)
 
-    draw.text((40, 266), "完成后警告消失，顶栏显示该会话的真实累计总量。", font=small_font, fill=MUTED)
+    draw.text((40, 266), "完成后显示「完成」约 1 秒，警告条自动消失，顶栏显示该会话的真实累计总量。", font=small_font, fill=MUTED)
     draw.text((40, 296), "回填只扫描当前会话，不回溯其它会话；超过 200MB 的日志会提示不支持。", font=small_font, fill=MUTED)
     image.convert("RGB").save(out, "PNG")
 

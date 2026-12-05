@@ -165,7 +165,7 @@
 2. **billion-context 实时统计** `/__bili/stats` 的 `inputTokens`：只覆盖本进程见过的会话，做补充。
 3. **插件自采** `~/.dsh/storages/dsh-usage-bar/usage.json`：监听 `assistant/message` 的 `data.usage` 累加，只统计装上之后的用量；前两条都不可用时仍能让侧栏着色工作。旧对话可在对话区上方点「统计历史Tokens」补算历史。
 
-阈值和颜色在 `tint.json`（`warn` / `danger` / `window` / `warnColor` / `dangerColor` / `forceWarn`），host 每次请求都重新读文件并校验颜色格式，浏览器端每 5 秒拉一次，所以改文件即可热调；`window` 同时驱动顶栏百分比、预警点和侧栏标题着色。`forceWarn` 设为 `true` 时警告条常驻，仅供调试样式，默认 `false`。
+阈值和颜色在 `tint.json`（`warn` / `danger` / `window` / `warnColor` / `dangerColor`），host 每次请求都重新读文件并校验颜色格式，浏览器端每 5 秒拉一次，所以改文件即可热调；`window` 同时驱动顶栏百分比、预警点和侧栏标题着色。旧对话点「统计历史Tokens」后进度条按后端真实扫描进度增长，完成后显示「完成」约 1 秒后警告条自动消失；扫描期间可点「取消」停止等待（后台扫描继续）。
 
 ### 探测链路
 

@@ -4,15 +4,16 @@
 
 ## 当前状态
 
-- 当前开发版：`A-v0.1.8`（Alpha Release）
+- 当前开发版：`B-v0.2.0`（Beta Release）
 - 最近发布版：`R-v0.1.0`（Official Release，npm `0.1.0` / tag `v0.1.0`）
-- 下一次公开测试目标：`B-v0.2.0`（Beta Release）
+- 下一次公开测试目标：`B-v0.2.0`（Beta Release，本地快照，暂不发布）
 
 ## 索引
 
 | 版本名称 | 版本号 | 日期 | 状态 | 日志 | Release |
 | --- | --- | --- | --- | --- | --- |
-| Alpha Release | A-v0.1.8 | 2026-12-05 | 开发中 | [A-v0.1.8](Alpha%20Release/A-v0.1.8.md) | — |
+| Beta Release | B-v0.2.0 | 2026-12-05 | 开发中 | [B-v0.2.0](Beta%20Release/B-v0.2.0.md) | — |
+| Alpha Release | A-v0.1.8 | 2026-12-05 | 历史 | [A-v0.1.8](Alpha%20Release/A-v0.1.8.md) | — |
 | Alpha Release | A-v0.1.7 | 2026-12-05 | 历史 | [A-v0.1.7](Alpha%20Release/A-v0.1.7.md) | — |
 | Alpha Release | A-v0.1.6 | 2026-12-05 | 历史 | [A-v0.1.6](Alpha%20Release/A-v0.1.6.md) | — |
 | Alpha Release | A-v0.1.5 | 2026-12-05 | 历史 | [A-v0.1.5](Alpha%20Release/A-v0.1.5.md) | — |

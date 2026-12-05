@@ -2,6 +2,21 @@
 
 本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
+## [0.2.0] — 2026-12-05
+
+### 修复
+
+- 回填进度条改为按后端真实扫描进度增长，删除本地平滑与补间动画，不再出现「进度条没走完就换状态」。
+- 扫描完成后显示「完成」约 1 秒后警告消失；扫描期间「取消」保持可用。
+
+### 移除
+
+- 删除 `forceWarn` 调试开关与 `localStorage` 常驻逻辑，警告只在真正需要回填时出现。
+
+### 文档
+
+- README、中文 README、DETAIL 同步真实进度与「完成」停留说明；`backfill.png` 按当前文案重画。
+
 ## [0.1.8] — 2026-12-05
 
 ### 修复

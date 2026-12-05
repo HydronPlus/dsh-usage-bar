@@ -56,7 +56,6 @@ const TINT_DEFAULT = {
   window: 500000000,
   warnColor: '#e6a700',
   dangerColor: '#e5534b',
-  forceWarn: false,
 }
 const COLOR_RE = /^#[0-9a-f]{6}$/i
 
@@ -103,7 +102,6 @@ function readTintConfig() {
       window: limit > 0 ? limit : TINT_DEFAULT.window,
       warnColor: color(parsed.warnColor, TINT_DEFAULT.warnColor),
       dangerColor: color(parsed.dangerColor, TINT_DEFAULT.dangerColor),
-      forceWarn: parsed.forceWarn === true,
       source: 'tint.json',
     }
   } catch {

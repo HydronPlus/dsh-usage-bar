@@ -217,9 +217,9 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 着色依赖 DOM 结构，宿主改版后行容器 class 可能变化。先看项目根的 `debug.log`：每个会话首次着色时会写入 pct、阈值和命中的元素数量。
 
-### 怎么让黄色警告始终显示？
+### 黄色警告什么时候出现、什么时候消失？
 
-测试样式时在 `tint.json` 里加 `"forceWarn": true`，客户端 5 秒内生效，重启也不会丢。也可以临时在 DevTools 执行 `localStorage.setItem('cm-warn', 'always')`，但它只对当前页面来源有效，DSH 端口变化后就失效。
+不需要常驻。警告只在「自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据」时出现；点「统计历史Tokens」按真实进度扫描，完成后显示「完成」约 1 秒后自动消失。调试样式时可以直接在浏览器开发者工具里改 DOM，不必保留代码开关。
 
 ## 许可证
 
