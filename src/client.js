@@ -104,11 +104,12 @@ window.__ModuleLoader__.load({
 [data-cm-off="1"] *{text-decoration:line-through !important}
 /* 交接弹窗：确认 / 执行中 / 成功 / 失败四态，横向居中、纵向贴着输入框或任务面板上沿。 */
 .__cm-hd{position:fixed;left:50%;transform:translateX(-50%);z-index:950;
-  width:min(200px,calc(100vw - 24px));display:flex;flex-direction:column;gap:6px;
+  width:max-content;min-width:200px;max-width:calc(100vw - 24px);display:flex;flex-direction:column;gap:6px;
   padding:8px 12px;border-radius:8px;background:rgba(43,36,24,.96);
   border:1px solid rgba(230,167,0,.55);color:#e6a700;font-size:13px;line-height:20px;
   box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:auto}
 .__cm-hd-line{text-align:center;white-space:normal;word-break:break-word}
+.__cm-hd-task{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .__cm-hd-head{display:flex;align-items:center;justify-content:center;gap:6px}
 .__cm-hd-title{font-size:13px;font-weight:600;color:#e6a700}
 .__cm-hd-muted{color:rgba(230,167,0,.75)}
@@ -500,6 +501,9 @@ window.__ModuleLoader__.load({
           if (actual !== agentPreset) await setAgentPreset(newId, agentPreset, 8000)
         }
 
+        // 弹窗跟着新对话走：把新会话 ID 也指向同一条交接记录。
+        bindHandoffSession(sessionId, newId)
+
         // 新对话先摆成「计划关闭 + 仅只读」，再发读取清单。
         step(5, HANDOFF_STEPS[4])
         await setPlanTierClient(newId, 'off')
@@ -586,7 +590,7 @@ window.__ModuleLoader__.load({
         setHandoffUi(sessionId, {
           phase: 'success',
           index: HANDOFF_STEPS.length,
-          countdown: 3,
+          closedAt: Date.now() + 3000,
           task: HANDOFF_STEPS[HANDOFF_STEPS.length - 1],
         })
       } catch (err) {
@@ -618,10 +622,11 @@ window.__ModuleLoader__.load({
     /** 关闭弹窗；如有排队请求，立刻弹出下一个确认。 */
     function closeHandoff(sessionId) {
       const prev = getHandoffUi(sessionId)
+      if (!prev) return
       clearHandoffUi(sessionId)
-      if (!prev || !Array.isArray(prev.pending) || prev.pending.length === 0) return
+      if (!Array.isArray(prev.pending) || prev.pending.length === 0) return
       const next = prev.pending[0]
-      setHandoffUi(sessionId, {
+      setHandoffUi(prev.sessionId || sessionId, {
         phase: 'confirm',
         req: next,
         pending: prev.pending.slice(1),
@@ -629,7 +634,6 @@ window.__ModuleLoader__.load({
         total: HANDOFF_STEPS.length,
         task: '',
         error: '',
-        countdown: 3,
       })
     }
 
@@ -641,11 +645,10 @@ window.__ModuleLoader__.load({
       const sessionId = props.sessionId
       const [ui, setUi] = React.useState(getHandoffUi(sessionId))
       const [topY, setTopY] = React.useState(160)
+      const [leftX, setLeftX] = React.useState(0)
+      const [left, setLeft] = React.useState(3)
       const [logPath, setLogPath] = React.useState('')
       const cardRef = React.useRef(null)
-      // 卸载时闭包里的 ui 可能是旧值，用 ref 跟踪最新状态。
-      const uiRef = React.useRef(ui)
-      uiRef.current = ui
 
       React.useEffect(() => {
         const listener = (sid, next) => {
@@ -655,9 +658,6 @@ window.__ModuleLoader__.load({
         setUi(getHandoffUi(sessionId))
         return () => {
           handoffUiListeners.delete(listener)
-          // 终态不跨会话保留：切走再切回时不该再看到已完成的弹窗。
-          const current = uiRef.current
-          if (current && isTerminalPhase(current.phase)) clearHandoffUi(sessionId)
         }
       }, [sessionId])
 
@@ -671,6 +671,7 @@ window.__ModuleLoader__.load({
             handoffDialogTop(anchorTop, cardHeight) ||
             Math.max(8, Math.round(window.innerHeight - 160 - cardHeight))
           setTopY(nextTop)
+          setLeftX(measureComposerCenter())
           const composer =
             document.querySelector('[class*="composerBar"]') ||
             document.querySelector('[class*="composerSeat"]')
@@ -690,13 +691,6 @@ window.__ModuleLoader__.load({
       }, [sessionId])
 
       const phase = ui ? ui.phase : ''
-
-      // 页面刷新或长时间离开后，残留的终态不该再弹出来。
-      React.useEffect(() => {
-        if (!ui || !isTerminalPhase(ui.phase)) return
-        if (Date.now() - (Number(ui.updatedAt) || 0) <= 10000) return
-        clearHandoffUi(sessionId)
-      }, [ui, sessionId])
 
       // 弹窗收起后把对话让位清掉。
       React.useEffect(() => {
@@ -718,21 +712,25 @@ window.__ModuleLoader__.load({
         }
       }, [phase, sessionId])
 
-      // 成功后 3 秒自动关闭。
+      // 成功后 3 秒自动关闭；按记录里的 closedAt 算，两个视图共享同一份截止时间。
       React.useEffect(() => {
         if (phase !== 'success') return undefined
-        const started = Date.now()
+        const end = Number(ui && ui.closedAt) || Date.now() + 3000
+        let closed = false
         const timer = window.setInterval(() => {
-          const left = 3 - Math.floor((Date.now() - started) / 1000)
-          if (left <= 0) {
+          const remain = Math.ceil((end - Date.now()) / 1000)
+          if (remain <= 0) {
             window.clearInterval(timer)
-            closeHandoff(sessionId)
+            if (!closed) {
+              closed = true
+              closeHandoff(sessionId)
+            }
             return
           }
-          setHandoffUi(sessionId, { countdown: left })
+          setLeft(remain)
         }, 250)
         return () => window.clearInterval(timer)
-      }, [phase, sessionId])
+      }, [phase, sessionId, ui && ui.closedAt])
 
       // 确认态点卡片外任意位置 = 取消。
       React.useEffect(() => {
@@ -774,14 +772,14 @@ window.__ModuleLoader__.load({
             h('span', { className: '__cm-hd-title' }, '命令 ' + kindText + ' 执行中…')),
         )
         lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, handoffStepText(index, total)))
-        lines.push(h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted' }, '当前任务：' + (ui.task || '准备中')))
+        lines.push(h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted __cm-hd-task' }, '当前任务：' + (ui.task || '准备中')))
       } else if (phase === 'success') {
         lines.push(
           h('div', { key: 'l1', className: '__cm-hd-head' },
             h(WarnIcon),
             h('span', { className: '__cm-hd-title' }, '命令 ' + kindText + ' 执行完毕')),
         )
-        lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, handoffCountdown(ui.countdown)))
+        lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, handoffCountdown(left)))
         actions.push(
           h('button', { key: 'close', type: 'button', className: '__cm-hd-btn __cm-hd-btn-warn', onClick: () => closeHandoff(sessionId) }, '关闭'),
         )
@@ -823,7 +821,7 @@ window.__ModuleLoader__.load({
       return ReactDOM.createPortal(
         h(
           'div',
-          { className: '__cm-hd', role: 'dialog', ref: cardRef, style: { top: topY + 'px' } },
+          { className: '__cm-hd', role: 'dialog', ref: cardRef, style: { top: topY + 'px', left: leftX ? leftX + 'px' : undefined } },
           lines,
           bar,
           actions.length ? h('div', { className: '__cm-hd-actions' }, actions) : null,
@@ -929,7 +927,10 @@ window.__ModuleLoader__.load({
     // 保存到这里而不是组件 state：用户切到别的会话再切回来，失败卡片仍然在；
     // 只有「关闭」按钮才会把失败态清掉。
     // ---------------------------------------------------------------
-    const handoffUiBySession = new Map()
+    // 一条交接记录 + 别名索引：旧会话和新会话都指向同一条记录，
+    // 这样弹窗能在两边显示同一份进度，任意一边关闭也会同步消失。
+    const handoffRecords = new Map()
+    const handoffSessionIndex = new Map()
     const handoffUiListeners = new Set()
 
     /** 交接流程步骤：进度弹窗按这个顺序报「剩余步骤 / 当前任务」。 */
@@ -967,37 +968,87 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function handoffRecordId(sessionId) {
+      return handoffSessionIndex.get(sessionId) || ''
+    }
+
+    function handoffAliases(recordId) {
+      const out = []
+      for (const [sid, rid] of handoffSessionIndex) {
+        if (rid === recordId) out.push(sid)
+      }
+      return out
+    }
+
     function getHandoffUi(sessionId) {
-      return handoffUiBySession.get(sessionId) || null
+      const rid = handoffRecordId(sessionId)
+      return rid ? handoffRecords.get(rid) || null : null
     }
 
     function notifyHandoffUi(sessionId, ui) {
-      for (const fn of handoffUiListeners) {
-        try {
-          fn(sessionId, ui)
-        } catch {
-          // 单个订阅者出错不影响其它
+      const rid = handoffRecordId(sessionId)
+      const targets = rid ? handoffAliases(rid) : [sessionId]
+      for (const target of targets) {
+        for (const fn of handoffUiListeners) {
+          try {
+            fn(target, ui)
+          } catch {
+            // 单个订阅者出错不影响其它
+          }
         }
       }
     }
 
     function setHandoffUi(sessionId, patch) {
-      const prev = handoffUiBySession.get(sessionId) || {}
-      const next = { ...prev, ...patch, updatedAt: Date.now() }
-      handoffUiBySession.set(sessionId, next)
+      const rid = handoffRecordId(sessionId) || sessionId
+      const prev = handoffRecords.get(rid) || {}
+      const next = {
+        ...prev,
+        ...patch,
+        id: rid,
+        sessionId: prev.sessionId || sessionId,
+        updatedAt: Date.now(),
+      }
+      handoffRecords.set(rid, next)
+      handoffSessionIndex.set(sessionId, rid)
+      if (!handoffSessionIndex.has(rid)) handoffSessionIndex.set(rid, rid)
       notifyHandoffUi(sessionId, next)
       return next
     }
 
+    /** 把新会话也挂到同一条交接记录上（新旧对话共享弹窗）。 */
+    function bindHandoffSession(fromSessionId, toSessionId) {
+      if (!fromSessionId || !toSessionId) return
+      const rid = handoffRecordId(fromSessionId)
+      if (!rid) return
+      handoffSessionIndex.set(toSessionId, rid)
+      const record = handoffRecords.get(rid)
+      if (record) notifyHandoffUi(toSessionId, record)
+    }
+
     function clearHandoffUi(sessionId) {
-      handoffUiBySession.delete(sessionId)
-      notifyHandoffUi(sessionId, null)
+      const rid = handoffRecordId(sessionId)
+      if (!rid) return
+      const targets = handoffAliases(rid)
+      handoffRecords.delete(rid)
+      for (const [sid, value] of Array.from(handoffSessionIndex)) {
+        if (value === rid) handoffSessionIndex.delete(sid)
+      }
+      for (const target of targets) {
+        for (const fn of handoffUiListeners) {
+          try {
+            fn(target, null)
+          } catch {
+            // 忽略单个订阅者错误
+          }
+        }
+      }
     }
 
     function handoffStepText(index, total) {
       const t = Number(total) || HANDOFF_STEPS.length
       const i = Math.max(0, Math.min(t, Number(index) || 0))
-      return '剩余步骤：' + Math.max(0, t - i) + '/' + t
+      return '已完成：' + i + '/' + t
     }
 
     function handoffCountdown(n) {
@@ -1025,6 +1076,24 @@ window.__ModuleLoader__.load({
         top = 0
       }
       return top > 0 ? Math.round(top) : 0
+    }
+
+    /**
+     * 对话输入框的水平中心（视口坐标）。弹窗和横幅都对齐到这里，
+     * 侧栏开合导致对话栏变宽/变窄时也跟着移动；量不到返回 0。
+     */
+    function measureComposerCenter() {
+      try {
+        const composer =
+          document.querySelector('[class*="composerBar"]') ||
+          document.querySelector('[class*="composerSeat"]')
+        if (!composer) return 0
+        const rect = composer.getBoundingClientRect()
+        if (!rect.width) return 0
+        return Math.round(rect.left + rect.width / 2)
+      } catch {
+        return 0
+      }
     }
 
     /** 弹窗顶边：底边贴在上沿上方 6px。量不到锚点时返回 0，由调用方兜底。 */
@@ -1122,6 +1191,18 @@ window.__ModuleLoader__.load({
       const sessionId = props.sessionId
       const [state, setState] = React.useState({ status: 'loading', data: null, meta: null })
       const [refresh, setRefresh] = React.useState(0)
+      const [bannerX, setBannerX] = React.useState(0)
+      // 横幅横向对齐输入框中心；侧栏开合时每 500ms 跟随一次。
+      React.useEffect(() => {
+        const measure = () => setBannerX(measureComposerCenter())
+        measure()
+        const timer = window.setInterval(measure, 500)
+        window.addEventListener('resize', measure)
+        return () => {
+          window.clearInterval(timer)
+          window.removeEventListener('resize', measure)
+        }
+      }, [])
       const [backfill, setBackfill] = React.useState(null)
       const backfillTimer = React.useRef(0)
       const hideTimer = React.useRef(0)
@@ -1467,7 +1548,7 @@ window.__ModuleLoader__.load({
                 {
                   className: '__cm-banner',
                   role: 'status',
-                  style: { top: bannerTopPx + 'px' },
+                  style: { top: bannerTopPx + 'px', left: bannerX ? bannerX + 'px' : '50%' },
                   title: '当前统计只包含插件启用后新增的 tokens；点击「统计历史Tokens」会扫描该对话历史，把此前的 tokens 补进累计。',
                 },
                 h(WarnIcon, null),
