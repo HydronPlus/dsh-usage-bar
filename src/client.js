@@ -105,21 +105,22 @@ window.__ModuleLoader__.load({
 /* 交接弹窗：确认 / 执行中 / 成功 / 失败四态，横向居中、纵向贴着输入框或任务面板上沿。 */
 .__cm-hd{position:fixed;left:50%;transform:translateX(-50%);z-index:950;
   width:min(200px,calc(100vw - 24px));display:flex;flex-direction:column;gap:6px;
-  padding:8px 10px;border-radius:8px;background:rgba(30,26,20,.97);
-  border:1px solid rgba(230,167,0,.5);color:#f0e6d2;font-size:12px;line-height:17px;
-  box-shadow:0 6px 18px rgba(0,0,0,.4);pointer-events:auto}
+  padding:8px 12px;border-radius:8px;background:rgba(43,36,24,.96);
+  border:1px solid rgba(230,167,0,.55);color:#e6a700;font-size:13px;line-height:20px;
+  box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:auto}
 .__cm-hd-line{text-align:center;white-space:normal;word-break:break-word}
-.__cm-hd-title{font-size:13px;font-weight:600;color:#ffd479}
-.__cm-hd-muted{color:rgba(240,230,210,.75)}
-.__cm-hd-actions{display:flex;justify-content:center;gap:8px}
-.__cm-hd-btn{padding:2px 12px;border-radius:5px;border:0;font:inherit;font-size:12px;
-  cursor:pointer;color:#fff}
-.__cm-hd-btn-ok{background:#2ea043}
-.__cm-hd-btn-ok:hover{background:#3fb950}
-.__cm-hd-btn-cancel{background:#d9534f}
-.__cm-hd-btn-cancel:hover{background:#e5635f}
-.__cm-hd-btn-warn{background:transparent;border:1px solid rgba(230,167,0,.6);color:#e6a700}
-.__cm-hd-btn-warn:hover{background:rgba(230,167,0,.15)}
+.__cm-hd-head{display:flex;align-items:center;justify-content:center;gap:6px}
+.__cm-hd-title{font-size:13px;font-weight:600;color:#e6a700}
+.__cm-hd-muted{color:rgba(230,167,0,.75)}
+.__cm-hd-actions{display:flex;justify-content:center;gap:14px}
+.__cm-hd-btn{background:transparent;border:0;padding:0;font:inherit;font-size:13px;
+  line-height:20px;cursor:pointer;color:inherit}
+.__cm-hd-btn-ok{color:#3fb950}
+.__cm-hd-btn-ok:hover{text-decoration:underline}
+.__cm-hd-btn-cancel{color:#e5534b}
+.__cm-hd-btn-cancel:hover{text-decoration:underline}
+.__cm-hd-btn-warn{color:#e6a700}
+.__cm-hd-btn-warn:hover{text-decoration:underline}
 .__cm-hd-progress{height:4px;border:1px solid #e6a700;border-radius:1px;background:#1c1c1c;overflow:hidden}
 .__cm-hd-progress-track{position:relative;height:100%;overflow:hidden}
 .__cm-hd-progress-block{position:absolute;top:0;bottom:0;left:-18%;width:18%;background:#ffffff;
@@ -435,6 +436,7 @@ window.__ModuleLoader__.load({
       const step = typeof onProgress === 'function' ? onProgress : () => {}
       const kind = req && req.kind === 'file' ? 'file' : 'full'
       const origPreset = String((req && req.origPreset) || '')
+      const origPlanTier = String((req && req.origPlanTier) || 'light')
       const title = readTitle(ctx, sessionId)
       let cwd = ''
       let agentPreset = String((req && req.agentPreset) || '')
@@ -453,11 +455,11 @@ window.__ModuleLoader__.load({
       const filePath = dir + '/handoff-' + formatStamp(new Date()) + '.md'
       const wanted = nextTitle(title)
 
-      /** 把旧对话摆回交接前的状态：权限还原，计划档位回 light。返回是否全部成功。 */
+      /** 把旧对话摆回交接前的状态：权限还原，计划档位写回交接前的值。返回是否全部成功。 */
       async function restoreOrigin() {
         let ok = true
         if (origPreset) ok = (await setPermissionPreset(sessionId, origPreset, 4000)) && ok
-        ok = (await setPlanTierClient(sessionId, 'light')) && ok
+        ok = (await setPlanTierClient(sessionId, origPlanTier)) && ok
         return ok
       }
 
@@ -606,8 +608,10 @@ window.__ModuleLoader__.load({
 
     /** 取消：宿主机未做任何改动，清掉前端状态即可。 */
     async function cancelHandoff(sessionId) {
+      const req = getHandoffUi(sessionId)?.req
+      const planTier = String((req && req.origPlanTier) || 'light')
       try {
-        await postHandoff(HANDOFF_CANCEL_ROUTE, { sessionId })
+        await postHandoff(HANDOFF_CANCEL_ROUTE, { sessionId, planTier })
       } catch {
         // 取消失败也照样收起
       }
@@ -740,28 +744,43 @@ window.__ModuleLoader__.load({
       const lines = []
       const actions = []
       if (phase === 'confirm') {
-        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '您正在调用 ' + kindText + ' 命令'))
+        lines.push(
+          h('div', { key: 'l1', className: '__cm-hd-head' },
+            h(WarnIcon),
+            h('span', { className: '__cm-hd-title' }, '您正在调用 ' + kindText + ' 命令')),
+        )
         lines.push(
           h('div', { key: 'l2', className: '__cm-hd-line' },
             kindText === '/handoff-file' ? '此操作将会生成交接文件' : '此操作将会生成交接文件并自动开新对话'),
         )
-        lines.push(h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted' }, '请确认：'))
         actions.push(
           h('button', { key: 'ok', type: 'button', className: '__cm-hd-btn __cm-hd-btn-ok', onClick: () => confirmHandoff(sessionId) }, '确认'),
           h('button', { key: 'cancel', type: 'button', className: '__cm-hd-btn __cm-hd-btn-cancel', onClick: () => cancelHandoff(sessionId) }, '取消'),
         )
       } else if (phase === 'running') {
-        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '命令 ' + kindText + ' 执行中…'))
+        lines.push(
+          h('div', { key: 'l1', className: '__cm-hd-head' },
+            h(WarnIcon),
+            h('span', { className: '__cm-hd-title' }, '命令 ' + kindText + ' 执行中…')),
+        )
         lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, handoffStepText(index, total)))
         lines.push(h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted' }, '当前任务：' + (ui.task || '准备中')))
       } else if (phase === 'success') {
-        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '命令 ' + kindText + ' 执行完毕'))
+        lines.push(
+          h('div', { key: 'l1', className: '__cm-hd-head' },
+            h(WarnIcon),
+            h('span', { className: '__cm-hd-title' }, '命令 ' + kindText + ' 执行完毕')),
+        )
         lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, handoffCountdown(ui.countdown)))
         actions.push(
           h('button', { key: 'close', type: 'button', className: '__cm-hd-btn __cm-hd-btn-warn', onClick: () => closeHandoff(sessionId) }, '关闭'),
         )
       } else if (phase === 'failure') {
-        lines.push(h('div', { key: 'l1', className: '__cm-hd-line __cm-hd-title' }, '命令 ' + kindText + ' 执行失败'))
+        lines.push(
+          h('div', { key: 'l1', className: '__cm-hd-head' },
+            h(WarnIcon),
+            h('span', { className: '__cm-hd-title' }, '命令 ' + kindText + ' 执行失败')),
+        )
         lines.push(h('div', { key: 'l2', className: '__cm-hd-line' }, '错误原因：' + (ui.error || '未知错误')))
         lines.push(
           h('div', { key: 'l3', className: '__cm-hd-line __cm-hd-muted' },

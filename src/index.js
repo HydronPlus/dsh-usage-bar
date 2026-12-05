@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 
 import { fetchBiliStats } from './lib/bili-stats.js'
 import { fetchAllLedgerSessions, fetchLedgerSession, ledgerLastError } from './lib/ledger-stats.js'
-import { setPlanTier } from './lib/plan-mode-client.js'
+import { readPlanState, setPlanTier } from './lib/plan-mode-client.js'
 import { fetchSessionContexts, findSessionFile } from './lib/session-context.js'
 import { scanSessionUsage } from './lib/usage-backfill.js'
 import { needsBackfill } from './lib/usage-migration.js'
@@ -396,6 +396,12 @@ async function enqueueHandoff(ctx, invocation, kind) {
   const origSession = sessionById(ctx, sessionId)
   const origPreset = currentPermissionPreset(ctx, origSession)
   const agentPreset = currentAgentPreset(ctx, origSession)
+  // 计划档位也要记下来：/handoff 命令提交会让这一回合的计划模式收尾，
+  // 用户点「取消」时要把档位显式写回，否则界面看起来像「没恢复」。
+  const planState = await readPlanState(ctx, sessionId)
+  const origPlanTier = planState.ok && planState.body && planState.body.tier
+    ? String(planState.body.tier)
+    : 'light'
   // 2) 只登记请求：改计划/权限/停用标记都发生在浏览器端弹窗「确认」之后（start 路由），
   //    用户点「取消」时不会留下任何副作用。
   const queue = pendingHandoffs.get(sessionId) || []
@@ -404,9 +410,10 @@ async function enqueueHandoff(ctx, invocation, kind) {
     at: Date.now(),
     origPreset,
     agentPreset,
+    origPlanTier,
   })
   pendingHandoffs.set(sessionId, queue)
-  logHandoff('enqueue', { sessionId, kind, origPreset, agentPreset })
+  logHandoff('enqueue', { sessionId, kind, origPreset, agentPreset, origPlanTier })
 
   return {
     kind: 'success',
@@ -811,7 +818,7 @@ export function apply(ctx) {
       'context-meter: handoff start route',
     )
 
-    // 取消：宿主机没有做任何改动，这里只回报成功，让前端收起弹窗。
+    // 取消：把计划档位写回交接前的值（start 从未执行，权限与停用标记都没动），再让前端收起弹窗。
     webCtx.effect(
       () =>
         webCtx.webServer.register({
@@ -830,7 +837,15 @@ export function apply(ctx) {
               body = {}
             }
             const sessionId = String(body.sessionId || '')
-            json(res, 200, { ok: true, sessionId, cancelled: true })
+            // 取消时把计划档位写回交接前的值：提交 /handoff 会让这一回合的计划模式收尾，
+            // 只关弹窗不重写档位的话，界面会停在「关闭」。
+            const planTier = String(body.planTier || '')
+            let plan = { ok: false, reason: 'skipped' }
+            if (sessionId && (planTier === 'off' || planTier === 'light' || planTier === 'full')) {
+              plan = await setPlanTier(ctx, sessionId, planTier)
+              logHandoff('cancel-restore', { sessionId, planTier, plan })
+            }
+            json(res, 200, { ok: true, sessionId, cancelled: true, plan })
           },
         }),
       'context-meter: handoff cancel route',
