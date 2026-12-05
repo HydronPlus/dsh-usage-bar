@@ -19,6 +19,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 import { fetchBiliStats } from './lib/bili-stats.js'
@@ -46,6 +47,33 @@ const BACKFILL_PATH = '/context-meter/backfill'
 /** 浏览器端把 DOM 探测结果写到这里，方便在没有 devtools 时排查渲染问题。 */
 const DEBUG_PATH = '/context-meter/debug'
 const DEBUG_FILE = fileURLToPath(new URL('../debug.log', import.meta.url))
+const require = createRequire(import.meta.url)
+const PLUGIN_VERSION = (() => {
+  try {
+    return require('../package.json').version || ''
+  } catch {
+    return ''
+  }
+})()
+
+/**
+ * 每次插件被 DSH 加载时在 debug.log 里留一条 boot 记录。
+ * 用来确认运行中的 host 到底是哪个版本——之前交接设置打 404 就是因为
+ * host 还停在旧版，而磁盘上的模块和 client bundle 早已更新。
+ */
+export function bootLog(file = DEBUG_FILE) {
+  try {
+    const data = {
+      kind: 'boot',
+      version: PLUGIN_VERSION,
+      routes: [HANDOFF_PLAN_PATH, HANDOFF_PERMISSION_PATH, HANDOFF_DOC_PATH],
+    }
+    appendFileSync(file, '[' + new Date().toISOString() + '] boot ' + JSON.stringify(data) + '\n')
+  } catch {
+    // 写日志失败不影响启动
+  }
+}
+
 
 /**
  * 顶栏进度条与左侧栏着色共用的配置。
@@ -828,5 +856,7 @@ export function apply(ctx) {
         }),
       'context-meter: disabled route',
     )
+
+    bootLog()
   })
 }

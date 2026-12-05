@@ -247,7 +247,9 @@ window.__ModuleLoader__.load({
     /** 把某个对话设成 off / light / full；host 端会同时切原生的 /plan。 */
     async function setPlanTierClient(sessionId, tier) {
       const body = await postHandoff(HANDOFF_PLAN_ROUTE, { sessionId, tier })
-      return !!(body && body.ok)
+      const ok = !!(body && body.ok)
+      if (!ok) reportHandoffFailure('plan', (body && body.reason) || tier || 'request-failed')
+      return ok
     }
 
     /** 套权限预设；新对话刚建时 host 可能还没就绪，失败就小步重试。 */
@@ -256,9 +258,23 @@ window.__ModuleLoader__.load({
       for (;;) {
         const body = await postHandoff(HANDOFF_PERMISSION_ROUTE, { sessionId, preset })
         if (body && body.ok) return true
-        if (Date.now() >= deadline) return false
+        if (Date.now() >= deadline) {
+          reportHandoffFailure('permission', (body && body.reason) || preset || 'request-failed')
+          return false
+        }
         await sleep(300)
       }
+    }
+
+    /** 交接失败写进 debug.log 并在控制台留痕；静默失败很难排查。 */
+    function reportHandoffFailure(step, reason) {
+      console.warn('[context-meter] handoff ' + step + ' failed: ' + String(reason || ''))
+      postHandoff('/context-meter/debug', {
+        kind: 'handoff',
+        step: String(step || ''),
+        ok: false,
+        reason: String(reason || '').slice(0, 300),
+      })
     }
 
     /** 读交接词里写的「执行 handoff 时的权限 / 工作模式」。 */
@@ -269,8 +285,11 @@ window.__ModuleLoader__.load({
           { cache: 'no-store', headers: { accept: 'application/json' } },
         )
         const body = await res.json()
-        return body && body.ok ? body : null
-      } catch {
+        if (body && body.ok) return body
+        reportHandoffFailure('doc', (body && body.error) || 'non-ok')
+        return null
+      } catch (err) {
+        reportHandoffFailure('doc', (err && err.message) || 'fetch-failed')
         return null
       }
     }
@@ -346,10 +365,12 @@ window.__ModuleLoader__.load({
       const filePath = dir + '/handoff-' + formatStamp(new Date()) + '.md'
       const wanted = nextTitle(title)
 
-      /** 把旧对话摆回交接前的状态：权限还原，计划档位回 light。 */
+      /** 把旧对话摆回交接前的状态：权限还原，计划档位回 light。返回是否全部成功。 */
       async function restoreOrigin() {
-        if (origPreset) await setPermissionPreset(sessionId, origPreset, 4000)
-        await setPlanTierClient(sessionId, 'light')
+        let ok = true
+        if (origPreset) ok = (await setPermissionPreset(sessionId, origPreset, 4000)) && ok
+        ok = (await setPlanTierClient(sessionId, 'light')) && ok
+        return ok
       }
 
       try {
@@ -363,7 +384,7 @@ window.__ModuleLoader__.load({
         if (kind !== 'full') return
 
         await waitIdle(ctx, sessionId, 300000)
-        await restoreOrigin()
+        if (!(await restoreOrigin())) setBannerNotice('交接收尾未完成，详见 debug.log')
 
         const before = new Set(sessions.list.getSnapshot().ids || [])
         let newId = ''
@@ -406,8 +427,9 @@ window.__ModuleLoader__.load({
         // 收尾：权限按交接词里写的来（读不到就沿用执行 handoff 时的权限），计划回轻量。
         const doc = await readHandoffDoc(filePath)
         const finalPreset = (doc && doc.permission) || origPreset || 'workspace-write'
-        await setPermissionPreset(newId, finalPreset, 6000)
-        await setPlanTierClient(newId, 'light')
+        const permOk = await setPermissionPreset(newId, finalPreset, 6000)
+        const planOk = await setPlanTierClient(newId, 'light')
+        if (!permOk || !planOk) setBannerNotice('交接收尾未完成，详见 debug.log')
 
         try {
           await withBinding(ctx, newId, async (binding) => {
@@ -418,7 +440,7 @@ window.__ModuleLoader__.load({
         }
       } catch (err) {
         console.warn('[context-meter] handoff failed', err)
-        await restoreOrigin()
+        if (!(await restoreOrigin())) setBannerNotice('交接收尾未完成，详见 debug.log')
         try {
           await fetch('/context-meter/disabled', {
             method: 'POST',
@@ -495,6 +517,29 @@ window.__ModuleLoader__.load({
     const WARN_TEXT = 'dsh-usage-bar'
     const BACKFILL_LABEL = '统计历史Tokens'
 
+    // 交接流程收尾失败时借警告条临时提示 5 秒，避免静默失败。
+    let bannerNotice = ''
+    let bannerNoticeTimer = 0
+    const bannerNoticeListeners = new Set()
+    function setBannerNotice(text) {
+      bannerNotice = text || ''
+      if (bannerNoticeTimer) clearTimeout(bannerNoticeTimer)
+      bannerNoticeTimer = 0
+      if (bannerNotice) {
+        bannerNoticeTimer = setTimeout(() => {
+          bannerNotice = ''
+          bannerNoticeTimer = 0
+          for (const fn of bannerNoticeListeners) {
+            try { fn('') } catch { /* 单个订阅者出错不影响其它 */ }
+          }
+        }, 5000)
+      }
+      for (const fn of bannerNoticeListeners) {
+        try { fn(bannerNotice) } catch { /* 单个订阅者出错不影响其它 */ }
+      }
+    }
+
+
     function progressText(ratio) {
       const pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)))
       return pct + '%'
@@ -539,6 +584,11 @@ window.__ModuleLoader__.load({
       const backfillTimer = React.useRef(0)
       const hideTimer = React.useRef(0)
       const [bannerTopPx, setBannerTopPx] = React.useState(48)
+      const [notice, setNotice] = React.useState(bannerNotice)
+      React.useEffect(() => {
+        bannerNoticeListeners.add(setNotice)
+        return () => { bannerNoticeListeners.delete(setNotice) }
+      }, [])
 
       // 警告条挂在对话区上方：测量 View tab 行底部，窗口变化或布局重建时重算。
       React.useEffect(() => {
@@ -862,7 +912,7 @@ window.__ModuleLoader__.load({
           h('span', { className: '__cm-sep', style: { color } }, '·'),
           h('span', { className: '__cm-num', style: { color } }, pctRaw.toFixed(1) + '%'),
         ),
-        showWarn
+        showWarn || Boolean(notice)
           ? ReactDOM.createPortal(
               h(
                 'div',
@@ -873,7 +923,7 @@ window.__ModuleLoader__.load({
                   title: '当前统计只包含插件启用后新增的 tokens；点击「统计历史Tokens」会扫描该对话历史，把此前的 tokens 补进累计。',
                 },
                 h(WarnIcon, null),
-                h('span', { className: '__cm-banner-text' }, WARN_TEXT + '：当前统计只包含插件启用后新增的 tokens'),
+                h('span', { className: '__cm-banner-text' }, notice || (WARN_TEXT + '：当前统计只包含插件启用后新增的 tokens')),
                 showProgress
                   ? h(
                       'span',

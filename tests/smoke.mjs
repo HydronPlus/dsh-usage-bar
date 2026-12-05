@@ -479,6 +479,22 @@ try {
   await rm(logDir, { recursive: true, force: true })
 }
 
+// host 启动日志：重启 DSH 后 debug.log 末尾应能看到加载版本，排查「host 还是旧版」用。
+const { bootLog } = await import('../src/index.js')
+const { readFileSync } = await import('node:fs')
+const bootDir = await mkdtemp(joinPath(tmpdir(), 'dsh-usage-boot-'))
+try {
+  const bootFile = joinPath(bootDir, 'debug.log')
+  bootLog(bootFile)
+  const line = readFileSync(bootFile, 'utf8').trim()
+  assert.match(line, / boot \{/)
+  assert.match(line, /"kind":"boot"/)
+  assert.match(line, /"version":"\d+\.\d+\.\d+"/, 'boot 日志应带插件版本号')
+  assert.match(line, /handoff-plan/, 'boot 日志应列出交接路由')
+} finally {
+  await rm(bootDir, { recursive: true, force: true })
+}
+
 console.log(
   'client ok: slots =',
   registrations.map((r) => r.config.name).join(' + '),
