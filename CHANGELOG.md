@@ -2,6 +2,17 @@
 
 本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
+## [0.1.7] — 2026-12-05
+
+### 修复
+
+- 回填完成时不再瞬间跳到 100%：扫描结束后用约 1.5 秒从当前值线性补满，再停留约 1 秒才消失，避免「不到 1 秒就结束」。
+- 进度条展示值改用同步 ref 记录，完成动画从真实起点补起，不因 React state 异步更新而跳变。
+
+### 文档
+
+- README、中文 README、DETAIL 的回填说明改为「完成后约 1.5 秒补满、再停留约 1 秒」。
+
 ## [0.1.6] — 2026-12-05
 
 ### 新增

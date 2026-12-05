@@ -355,6 +355,17 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 完成动画：扫描结束后不瞬间拉满，而是用固定时长把展示值从当前值线性补到 100%。
+     * 这样即使后端一秒内扫完，用户也能看清进度条走完。
+     */
+    function finishProgressAt(from, elapsedMs, durationMs) {
+      const start = Math.max(0, Math.min(100, Number(from) || 0))
+      const total = Math.max(1, Number(durationMs) || 1500)
+      const t = Math.max(0, Math.min(1, (Number(elapsedMs) || 0) / total))
+      return Math.round(start + (100 - start) * t)
+    }
+
+    /**
      * 对话区上方悬浮警告条的 top：以 View tab 行底部为基准再加 10px。
      * 量不到 tab 行（新会话页等）时回退 48px，避免掉到屏幕外。
      */
@@ -392,8 +403,17 @@ window.__ModuleLoader__.load({
       const [backfill, setBackfill] = React.useState(null)
       const backfillTimer = React.useRef(0)
       const [shownProgress, setShownProgress] = React.useState(0)
+      const shownRef = React.useRef(0)
       const progressTimer = React.useRef(0)
+      const hideTimer = React.useRef(0)
       const [bannerTopPx, setBannerTopPx] = React.useState(48)
+
+      // setShownProgress 的同步版：完成动画和轮询都要读到最新展示值，state 是异步的。
+      function updateShown(value) {
+        const next = Math.max(0, Math.min(100, Number(value) || 0))
+        shownRef.current = next
+        setShownProgress(next)
+      }
 
       // 警告条挂在对话区上方：测量 View tab 行底部，窗口变化或布局重建时重算。
       React.useEffect(() => {
@@ -413,7 +433,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         setBackfill(null)
-        setShownProgress(0)
+        updateShown(0)
         if (backfillTimer.current) {
           window.clearInterval(backfillTimer.current)
           backfillTimer.current = 0
@@ -421,6 +441,10 @@ window.__ModuleLoader__.load({
         if (progressTimer.current) {
           window.clearInterval(progressTimer.current)
           progressTimer.current = 0
+        }
+        if (hideTimer.current) {
+          window.clearTimeout(hideTimer.current)
+          hideTimer.current = 0
         }
         return () => {
           if (backfillTimer.current) {
@@ -430,6 +454,10 @@ window.__ModuleLoader__.load({
           if (progressTimer.current) {
             window.clearInterval(progressTimer.current)
             progressTimer.current = 0
+          }
+          if (hideTimer.current) {
+            window.clearTimeout(hideTimer.current)
+            hideTimer.current = 0
           }
         }
       }, [sessionId])
@@ -523,16 +551,20 @@ window.__ModuleLoader__.load({
 
       function stopProgress() {
         clearProgressTimer()
-        setShownProgress(0)
+        if (hideTimer.current) {
+          window.clearTimeout(hideTimer.current)
+          hideTimer.current = 0
+        }
+        updateShown(0)
       }
 
       // 后端的扫描进度可能一步从 0 跳到 1；这里用本地定时器把展示值缓慢推到 90%，
-      // 真实进度来了就覆盖，完成时再由 finishBackfill 拉满。
+      // 真实进度来了就覆盖，完成时再由 finishBackfill 用固定时长补满。
       function startProgress() {
         clearProgressTimer()
-        setShownProgress(0)
+        updateShown(0)
         progressTimer.current = window.setInterval(() => {
-          setShownProgress((value) => advanceShownProgress(value, 0))
+          updateShown(advanceShownProgress(shownRef.current, 0))
         }, 100)
       }
 
@@ -547,10 +579,27 @@ window.__ModuleLoader__.load({
           backfillTimer.current = 0
         }
         clearProgressTimer()
-        setShownProgress(100)
+        if (hideTimer.current) {
+          window.clearTimeout(hideTimer.current)
+          hideTimer.current = 0
+        }
         setBackfill({ status: 'done', progress: 1, jobId })
         setRefresh((n) => n + 1)
-        window.setTimeout(() => setBackfill(null), 1200)
+
+        // 扫描往往几百毫秒就结束；用 1.5 秒把展示值补到 100%，再停留 1 秒才消失。
+        const from = shownRef.current
+        const startedAt = Date.now()
+        progressTimer.current = window.setInterval(() => {
+          const value = finishProgressAt(from, Date.now() - startedAt, 1500)
+          updateShown(value)
+          if (value >= 100) {
+            clearProgressTimer()
+            hideTimer.current = window.setTimeout(() => {
+              hideTimer.current = 0
+              setBackfill(null)
+            }, 1000)
+          }
+        }, 50)
       }
 
       function pollBackfill(jobId) {
@@ -576,8 +625,8 @@ window.__ModuleLoader__.load({
                 progress: Number(body.progress) || 0,
                 jobId,
               })
-              setShownProgress((value) =>
-                advanceShownProgress(value, (Number(body.progress) || 0) * 100),
+              updateShown(
+                advanceShownProgress(shownRef.current, (Number(body.progress) || 0) * 100),
               )
             }
           } catch (err) {
@@ -1404,6 +1453,7 @@ window.__ModuleLoader__.load({
       backfillLabel: () => BACKFILL_LABEL,
       progressText,
       advanceShownProgress,
+      finishProgressAt,
       bannerTop,
     }
     RowTint.derive = { sidOf, normId, paintRow }
