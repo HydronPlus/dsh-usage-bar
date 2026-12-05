@@ -1,5 +1,7 @@
 {
   "warn": 60,
   "danger": 80,
-  "window": 500000000
+  "window": 500000000,
+  "warnColor": "#e6a700",
+  "dangerColor": "#e5534b"
 }

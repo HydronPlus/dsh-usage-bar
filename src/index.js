@@ -23,7 +23,10 @@ import { fileURLToPath } from 'node:url'
 
 import { fetchBiliStats } from './lib/bili-stats.js'
 import { fetchAllLedgerSessions, fetchLedgerSession, ledgerLastError } from './lib/ledger-stats.js'
-import { fetchSessionContexts } from './lib/session-context.js'
+import { fetchSessionContexts, findSessionFile } from './lib/session-context.js'
+import { scanSessionUsage } from './lib/usage-backfill.js'
+import { needsBackfill } from './lib/usage-migration.js'
+import { createUsageStore, toInputTokens } from './lib/usage-store.js'
 
 export const name = 'context-meter'
 
@@ -33,18 +36,28 @@ const GLOBAL_AGENTS_FILE = join(homedir(), '.dsh', 'AGENTS.md')
 const HANDOFF_PATH = '/context-meter/handoff'
 /** 左侧栏着色用：批量返回多个会话的上下文占用率。 */
 const CONTEXTS_PATH = '/context-meter/contexts'
+/** 旧对话历史回填：POST 建任务，GET 查进度。 */
+const BACKFILL_PATH = '/context-meter/backfill'
 /** 浏览器端把 DOM 探测结果写到这里，方便在没有 devtools 时排查渲染问题。 */
 const DEBUG_PATH = '/context-meter/debug'
 const DEBUG_FILE = fileURLToPath(new URL('../debug.log', import.meta.url))
 
 /**
- * 左侧栏着色的阈值配置。
+ * 顶栏进度条与左侧栏着色共用的配置。
  * 放在项目目录的 tint.json 里，改文件后 5 秒内浏览器端就会重新拉到，不需要重启 DSH。
- * 默认值就是需求里的 60% / 80%。
+ * warn / danger 是百分比阈值，window 是累计计费输入的上限（token）。
+ * 默认值对应需求里的 60% / 80% 与 500M。
  */
 const TINT_PATH = '/context-meter/tint'
 const TINT_FILE = fileURLToPath(new URL('../tint.json', import.meta.url))
-const TINT_DEFAULT = { warn: 60, danger: 80, window: 500000000 }
+const TINT_DEFAULT = {
+  warn: 60,
+  danger: 80,
+  window: 500000000,
+  warnColor: '#e6a700',
+  dangerColor: '#e5534b',
+}
+const COLOR_RE = /^#[0-9a-f]{6}$/i
 
 // 「标记停用」状态：只是给人看的标记，不碰会话内容。
 // 存成项目目录下的 disabled.json，重启 DSH 也不丢；
@@ -76,10 +89,19 @@ function readTintConfig() {
     const raw = readFileSync(TINT_FILE, 'utf8')
     const parsed = JSON.parse(raw)
     const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback)
+    const pct = (value, fallback) => Math.min(100, Math.max(0, num(value, fallback)))
+    const color = (value, fallback) =>
+      typeof value === 'string' && COLOR_RE.test(value.trim()) ? value.trim().toLowerCase() : fallback
+    const warn = pct(parsed.warn, TINT_DEFAULT.warn)
+    const danger = pct(parsed.danger, TINT_DEFAULT.danger)
+    const validPct = warn < danger
+    const limit = num(parsed.window, TINT_DEFAULT.window)
     return {
-      warn: num(parsed.warn, TINT_DEFAULT.warn),
-      danger: num(parsed.danger, TINT_DEFAULT.danger),
-      window: num(parsed.window, TINT_DEFAULT.window),
+      warn: validPct ? warn : TINT_DEFAULT.warn,
+      danger: validPct ? danger : TINT_DEFAULT.danger,
+      window: limit > 0 ? limit : TINT_DEFAULT.window,
+      warnColor: color(parsed.warnColor, TINT_DEFAULT.warnColor),
+      dangerColor: color(parsed.dangerColor, TINT_DEFAULT.dangerColor),
       source: 'tint.json',
     }
   } catch {
@@ -113,22 +135,49 @@ function pickSession(entry) {
 }
 
 /**
- * 合并两个来源：累计值取较大者（两个来源都只是下界），
- * 实时信息优先用 billion-context。
+ * 合并三个来源：累计值取较大者（三者都只是下界），
+ * 实时信息优先用 billion-context；自采数据在两者都缺失时兜底。
  */
-function mergeSession(ledger, bili) {
+function mergeSession(ledger, bili, self, selfId) {
   const base = bili || ledger
-  if (!base) return null
+  if (!base && !self) return null
   const sources = []
+  if (self) sources.push('self')
   if (ledger) sources.push('cost-meter-ledger')
   if (bili) sources.push('billion-context')
+  const selfInput = self ? toInputTokens(self) : 0
+  const fallback = self
+    ? {
+        id: selfId || '',
+        inputTokens: selfInput,
+        cachedTokens: Number(self.cacheRead) || 0,
+        outputTokens: Number(self.output) || 0,
+        requests: Number(self.requests) || 0,
+      }
+    : null
   return {
-    ...base,
-    title: base.title || (ledger && ledger.title) || '',
-    requests: Math.max(Number(ledger?.requests) || 0, Number(bili?.requests) || 0),
-    inputTokens: Math.max(Number(ledger?.inputTokens) || 0, Number(bili?.inputTokens) || 0),
-    cachedTokens: Math.max(Number(ledger?.cachedTokens) || 0, Number(bili?.cachedTokens) || 0),
-    outputTokens: Math.max(Number(ledger?.outputTokens) || 0, Number(bili?.outputTokens) || 0),
+    ...(base || fallback),
+    title: (base && base.title) || '',
+    requests: Math.max(
+      Number(ledger && ledger.requests) || 0,
+      Number(bili && bili.requests) || 0,
+      Number(self && self.requests) || 0,
+    ),
+    inputTokens: Math.max(
+      Number(ledger && ledger.inputTokens) || 0,
+      Number(bili && bili.inputTokens) || 0,
+      selfInput,
+    ),
+    cachedTokens: Math.max(
+      Number(ledger && ledger.cachedTokens) || 0,
+      Number(bili && bili.cachedTokens) || 0,
+      Number(self && self.cacheRead) || 0,
+    ),
+    outputTokens: Math.max(
+      Number(ledger && ledger.outputTokens) || 0,
+      Number(bili && bili.outputTokens) || 0,
+      Number(self && self.output) || 0,
+    ),
     source: sources.join('+'),
   }
 }
@@ -141,6 +190,39 @@ function json(res, status, body) {
     'content-length': Buffer.byteLength(payload),
   })
   res.end(payload)
+}
+
+/** 读 JSON 请求体，上限 16KB；只给回填路由用。 */
+function readJsonBody(req, limit = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('BODY_TOO_LARGE'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf8')
+        resolve(text ? JSON.parse(text) : {})
+      } catch {
+        reject(new Error('BAD_JSON'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function backfillErrorText(code) {
+  if (code === 'NO_SESSION_LOG') return '找不到该会话的日志文件'
+  if (code === 'TOO_LARGE') return '会话日志超过 200MB，暂不支持回填'
+  if (code === 'READ_FAILED') return '读取会话日志失败'
+  return '回填失败：' + (code || '未知错误')
 }
 
 /**
@@ -176,6 +258,69 @@ function enqueueHandoff(invocation, kind) {
 }
 
 export function apply(ctx) {
+  // 自采用量：DSH 的 assistant/message 事件自带 usage，和 cost-meter 记账同源。
+  // 先 load 历史，再监听新事件；插件卸载时 flush 一次。
+  const usageStore = createUsageStore()
+  usageStore.load()
+  // 旧会话的 createdAt 用它判断；sessions 是可选的，拿不到就不提示回填。
+  const sessions = ctx.get('sessions')
+  const backfillJobs = new Map()
+  const BACKFILL_MAX_AGE_MS = 10 * 60 * 1000
+
+  function pruneBackfillJobs() {
+    const now = Date.now()
+    for (const [id, job] of backfillJobs) {
+      if (now - job.createdAt > BACKFILL_MAX_AGE_MS) backfillJobs.delete(id)
+    }
+  }
+
+  function publicJob(job) {
+    return {
+      jobId: job.id,
+      sessionId: job.sessionId,
+      status: job.status,
+      progress: job.progress,
+      result: job.result,
+      error: job.error,
+    }
+  }
+
+  async function runBackfill(job) {
+    try {
+      const file = findSessionFile(job.sessionId)
+      if (!file) {
+        const error = new Error('NO_SESSION_LOG')
+        error.code = 'NO_SESSION_LOG'
+        throw error
+      }
+      const totals = await scanSessionUsage(file, {
+        onProgress: (ratio) => {
+          job.progress = Math.max(0, Math.min(1, ratio))
+        },
+      })
+      usageStore.setBaseline(job.sessionId, totals)
+      usageStore.flush()
+      job.status = 'done'
+      job.progress = 1
+      job.result = {
+        inputTokens: toInputTokens(totals),
+        totalTokens: totals.input + totals.cacheRead + totals.cacheWrite + totals.output,
+        requests: totals.requests,
+      }
+    } catch (error) {
+      job.status = 'error'
+      job.error = backfillErrorText(error && error.code)
+    }
+  }
+
+  ctx.effect(() => () => usageStore.dispose(), 'context-meter: usage store')
+  ctx.on('session/event', (session, event) => {
+    if (!event || event.type !== 'assistant/message') return
+    const usage = event.data && event.data.usage
+    if (!usage) return
+    usageStore.fold(session && session.id, usage)
+  })
+
   ctx.inject(['commands'], (cmdCtx) => {
     cmdCtx.effect(
       () =>
@@ -229,33 +374,58 @@ export function apply(ctx) {
             const biliMatch = wantId
               ? all.find((s) => s.id === wantId || s.id === 'session-' + wantId) || null
               : null
+            const self = wantId
+              ? usageStore.getByAny([wantId, ledger && ledger.id, biliMatch && biliMatch.id])
+              : null
 
-            // 不带 sessionId（左侧栏要全量）时，把账本里所有会话也并进来，
-            // 否则老对话在 billion-context 里查不到，侧栏永远是 0%。
+            // 不带 sessionId（左侧栏要全量）时，把账本与自采里所有会话也并进来，
+            // 否则老对话/新对话在 billion-context 里查不到，侧栏永远是 0%。
             let visible = all
             if (!wantId) {
               const ledgerAll = await fetchAllLedgerSessions().catch(() => new Map())
-              if (ledgerAll && ledgerAll.size > 0) {
-                const merged = new Map()
-                for (const item of all) merged.set(normId(item.id), item)
-                for (const [id, entry] of ledgerAll) {
-                  merged.set(id, mergeSession(entry, merged.get(id) || null))
-                }
-                visible = [...merged.values()]
+              const merged = new Map()
+              for (const item of all) merged.set(normId(item.id), item)
+              for (const [id, entry] of ledgerAll) {
+                merged.set(id, mergeSession(entry, merged.get(id) || null, usageStore.getByAny([id])))
               }
+              // 只在自采里出现、billion-context 与账本都没有的会话（例如没装 cost-meter）
+              for (const [id, entry] of Object.entries(usageStore.snapshot().sessions)) {
+                const key = normId(id)
+                if (merged.has(key)) continue
+                merged.set(key, mergeSession(null, null, entry, id))
+              }
+              visible = [...merged.values()]
             }
 
-            const session = mergeSession(ledger, biliMatch)
+            const session = mergeSession(ledger, biliMatch, self, wantId)
+            const bareId = String(wantId).replace(/^session-/, '')
+            const live =
+              sessions && typeof sessions.get === 'function'
+                ? sessions.get(wantId) || sessions.get(bareId) || sessions.get('session-' + bareId)
+                : null
+            const sessionCreatedAt =
+              live && live.header ? Number(live.header.createdAt) || 0 : 0
+            const migration = wantId
+              ? needsBackfill({
+                  self,
+                  ledger,
+                  bili: biliMatch,
+                  sessionCreatedAt,
+                  startedAt: usageStore.startedAt(),
+                })
+              : { needed: false }
             const biliUp = Boolean(stats && Array.isArray(stats.sessions))
             const ledgerReadable = !ledgerLastError()
-            const available = biliUp || ledgerReadable
+            const selfReadable = usageStore.size() > 0
+            const available = biliUp || ledgerReadable || selfReadable
 
             if (!session) {
               json(res, 200, {
                 ok: available,
-                error: available ? null : '统计来源不可用（billion-context 未运行，cost-meter 账本不可读）',
+                error: available ? null : '统计来源不可用（billion-context 未运行，cost-meter 账本不可读，自采无数据）',
                 sessions: visible,
                 session: null,
+                migration,
                 paths: { globalAgents: GLOBAL_AGENTS_FILE },
                 sources: biliUp ? ['billion-context'] : [],
                 ledgerError: ledgerLastError() || null,
@@ -268,6 +438,7 @@ export function apply(ctx) {
               ok: true,
               sessions: visible,
               session,
+              migration,
               paths: { globalAgents: GLOBAL_AGENTS_FILE },
               sources: session.source ? session.source.split('+') : [],
               ledgerError: ledgerLastError() || null,
@@ -276,6 +447,64 @@ export function apply(ctx) {
           },
         }),
       'context-meter: stats route',
+    )
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: BACKFILL_PATH,
+          handler: async (req, res) => {
+            pruneBackfillJobs()
+            if (req.method === 'POST') {
+              let body
+              try {
+                body = await readJsonBody(req)
+              } catch (error) {
+                json(res, 400, { ok: false, error: error.message })
+                return
+              }
+              const sessionId = String((body && body.sessionId) || '').trim()
+              if (!sessionId) {
+                json(res, 400, { ok: false, error: '缺少 sessionId' })
+                return
+              }
+              for (const job of backfillJobs.values()) {
+                if (job.sessionId === sessionId && job.status === 'running') {
+                  json(res, 200, { ok: true, ...publicJob(job) })
+                  return
+                }
+              }
+              const job = {
+                id: 'bf_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+                sessionId,
+                status: 'running',
+                progress: 0,
+                createdAt: Date.now(),
+                result: null,
+                error: null,
+              }
+              backfillJobs.set(job.id, job)
+              runBackfill(job)
+              json(res, 200, { ok: true, ...publicJob(job) })
+              return
+            }
+            if (req.method !== 'GET') {
+              res.writeHead(405, { allow: 'GET, POST' })
+              res.end()
+              return
+            }
+            const url = new URL(req.url || BACKFILL_PATH, 'http://localhost')
+            const jobId = url.searchParams.get('jobId') || ''
+            const job = backfillJobs.get(jobId)
+            if (!job) {
+              json(res, 404, { ok: false, error: 'job 不存在或已过期' })
+              return
+            }
+            json(res, 200, { ok: true, ...publicJob(job) })
+          },
+        }),
+      'context-meter: backfill route',
     )
 
     webCtx.effect(

@@ -4,6 +4,11 @@ dist/
 temp/
 build/
 
+# 版本冻结快照（本地，不进 git；作为 GitHub Release 附件上传）
+/Pre-release/
+/Release/
+/releases/
+
 # 运行时数据（插件自己写出来的，不入库）
 debug.log
 disabled.json

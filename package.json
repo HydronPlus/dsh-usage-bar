@@ -15,6 +15,7 @@
     "src/",
     "locale/",
     "docs/",
+    "Versions/",
     "icon.svg",
     "cordis.patch.yml",
     "tint.example.json"
@@ -22,6 +23,8 @@
   "scripts": {
     "test": "node tests/smoke.mjs",
     "prepublishOnly": "node tests/smoke.mjs",
+    "version:new": "node scripts/version.mjs new",
+    "version:check": "node scripts/version.mjs check",
     "install-profile": "node scripts/install-profile.mjs"
   },
   "keywords": [

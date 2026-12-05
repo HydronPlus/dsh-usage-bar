@@ -2,19 +2,19 @@
  * ContextMeter — 浏览器半边。
  *
  * 注册到会话头部标题行（conversation.session.header.actions），
- * 排在「x 个子智能体」之后、后台任务之前，显示：
+ * 排在「费用明细」之后、「x 个子智能体」之前，显示：
  *
- *   累计计费输入Tokens  [▓▓▓▓░░░░░░]  250M / 500M  ·  50.0%
+ *   累计计费输入 Tokens  [▓▓▓▓░░░░░░]  250M / 500M  ·  50.0%
  *
  * 数据来自 host 的同源路由 /context-meter/stats
  * （host 合并 cost-meter 账本与 billion-context 的统计）。
  *
- * 颜色分档（进度条本体 + 两个数字同色）：
- *   0–40%   绿
- *   40–60%  白
- *   60–80%  黄
- *   80–100% 红
- * 轨道上叠了 60–80% 黄斜纹、80–100% 红斜纹的警示区，超过 500M 按 100% 显示。
+ * 上限与分档来自 tint.json（host 每 5 秒转发一次）：
+ *   window  计费上限，默认 500M；顶栏百分比、空态上限、预警点都用它
+ *   warn    黄色起点，默认 60%
+ *   danger  红色起点，默认 80%
+ *   0–40% 绿、40%–warn 白；warn–danger 用 warnColor、danger 以上用 dangerColor
+ * 轨道上的黄、红斜纹警示区跟随 warn / danger 阈值移动。
  */
 window.__ModuleLoader__.load({
   id: 'dsh-usage-bar',
@@ -22,38 +22,44 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    /** 满刻度：500M（十进制，token 计数口径）。 */
-    const LIMIT = 500 * 1000 * 1000
-    /** AGENTS 里的两档预警点位。 */
-    const WARN_TOKENS = 400 * 1000 * 1000
-    const DANGER_TOKENS = 500 * 1000 * 1000
+    /** 配置拉不到时的兜底上限：500M（十进制，token 计数口径）。 */
+    const DEFAULT_WINDOW = 500 * 1000 * 1000
     const POLL_MS = 4000
     const ROUTE = '/context-meter/stats'
     const HANDOFF_ROUTE = '/context-meter/handoff'
+    const BACKFILL_ROUTE = '/context-meter/backfill'
     /** 交接请求轮询间隔。 */
     const HANDOFF_POLL_MS = 1500
 
     const CSS = `
 .__cm-host{display:inline-flex;align-items:center;min-width:0}
-.__cm-pill{display:inline-flex;align-items:center;gap:8px;max-width:100%;
+.__cm-pill{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-width:0;
   padding:3px 10px;border-radius:999px;background:rgba(128,128,128,.08);
   font-size:12px;line-height:16px;white-space:nowrap;cursor:default;
   transition:background .15s ease}
 .__cm-pill:hover{background:rgba(128,128,128,.16)}
 .__cm-label{color:inherit;opacity:.72;flex:none}
-.__cm-track{position:relative;flex:none;width:180px;height:10px;border-radius:5px;
+.__cm-track{position:relative;flex:none;width:clamp(96px,16vw,180px);height:10px;border-radius:5px;
   background:rgba(128,128,128,.30);overflow:hidden;
   box-shadow:inset 0 0 0 1px rgba(128,128,128,.18)}
 .__cm-zone{position:absolute;top:0;bottom:0;pointer-events:none}
-.__cm-zone-warn{left:60%;width:20%;
-  background-image:repeating-linear-gradient(45deg,rgba(230,167,0,.55) 0 3px,transparent 3px 7px)}
-.__cm-zone-danger{left:80%;width:20%;
-  background-image:repeating-linear-gradient(45deg,rgba(229,83,75,.55) 0 3px,transparent 3px 7px)}
 .__cm-fill{position:absolute;top:0;bottom:0;left:0;border-radius:5px 0 0 5px;
   transition:width .35s ease,background-color .35s ease}
 .__cm-num{font-variant-numeric:tabular-nums;flex:none}
 .__cm-sep{opacity:.55;flex:none}
 .__cm-idle{opacity:.55}
+.__cm-warn{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding:2px 8px;
+  border-radius:999px;background:rgba(230,167,0,.12);color:#e6a700;
+  font-size:12px;line-height:16px;white-space:nowrap;flex:none}
+.__cm-warn-icon{display:block;flex:none}
+.__cm-warn-text{flex:none}
+.__cm-warn-btn{padding:0 6px;border:1px solid rgba(230,167,0,.45);border-radius:4px;
+  background:transparent;color:inherit;font:inherit;font-size:11px;line-height:16px;cursor:pointer}
+.__cm-warn-btn:hover{background:rgba(230,167,0,.18)}
+.__cm-progress{display:inline-flex;align-items:center;gap:4px}
+.__cm-progress-track{width:56px;height:4px;border-radius:2px;background:rgba(230,167,0,.25);overflow:hidden}
+.__cm-progress-fill{display:block;height:100%;background:#e6a700;transition:width .2s linear}
+.__cm-progress-pct{font-variant-numeric:tabular-nums}
 .__cm-off{display:inline-flex;align-items:center;justify-content:center;
   width:20px;height:20px;padding:0;margin:0 2px 0 0;border:0;border-radius:4px;
   background:transparent;color:inherit;opacity:.55;cursor:pointer;
@@ -63,6 +69,7 @@ window.__ModuleLoader__.load({
 .__cm-off:hover{opacity:1;background:rgba(128,128,128,.2)}
 .__cm-off-on{opacity:.95;color:#c9a227}
 .__cm-off-on:hover{opacity:1;color:#e0b62e}
+@media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}}
 `
 
 
@@ -186,9 +193,9 @@ window.__ModuleLoader__.load({
         '1. ' + (globalAgents || '~/.dsh/AGENTS.md'),
       ]
       if (cwd) {
-        lines.push('2. ' + cwd.replace(/[\\/]+$/, '') + '/AGENTS.md')
-        lines.push('3. ' + cwd.replace(/[\\/]+$/, '') + '/Config/AGENTS.md')
-        lines.push('4. ' + cwd.replace(/[\\/]+$/, '') + '/Config/MEMORY/MEMORY.md')
+        lines.push('2. ' + cwd.replace(/[\\/]+$/, '') + '/AGENTS.md（若存在）')
+        lines.push('3. ' + cwd.replace(/[\\/]+$/, '') + '/README.md（若存在）')
+        lines.push('4. ' + cwd.replace(/[\\/]+$/, '') + '/MEMORY/MEMORY.md（若存在）')
       }
       lines.push('')
       lines.push('交接文件（上一个对话的工作总结）：')
@@ -255,22 +262,106 @@ window.__ModuleLoader__.load({
       return String(Math.round(n))
     }
 
-    /** 进度条本体与数字共用的颜色。 */
+    /** 进度条本体与数字共用的颜色：阈值与颜色都来自 tint.json。 */
     function bodyColor(pct) {
-      if (pct >= 80) return '#e5534b'
-      if (pct >= 60) return '#e6a700'
+      const warn = Number(tintConfig.warn)
+      const danger = Number(tintConfig.danger)
+      const d = Number.isFinite(danger) ? danger : 80
+      const w = Number.isFinite(warn) ? warn : 60
+      if (pct >= d) return tintConfig.dangerColor
+      if (pct >= w) return tintConfig.warnColor
       if (pct >= 40) return '#ffffff'
       return '#3fb950'
     }
+
+    /** 把 #rrggbb 转成带透明度的 rgba，给轨道上的斜纹警示区用。 */
+    function isHexColor(value) {
+      return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+    }
+
+    function hexToRgba(hex, alpha) {
+      const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''))
+      if (!m) return 'rgba(128,128,128,' + alpha + ')'
+      const n = parseInt(m[1], 16)
+      return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')'
+    }
+
+    function clampPct(value, fallback) {
+      const n = Number(value)
+      if (!Number.isFinite(n)) return fallback
+      return Math.max(0, Math.min(100, n))
+    }
+
+    /** 轨道上的一段斜纹警示区：left/right 是百分比位置。 */
+    function zoneStyle(left, right, color) {
+      return {
+        left: left + '%',
+        width: Math.max(0, right - left) + '%',
+        backgroundImage:
+          'repeating-linear-gradient(45deg,' + hexToRgba(color, 0.55) + ' 0 3px,transparent 3px 7px)',
+      }
+    }
+
+    // 绿色档（0–GREEN_ZONE_END）的未覆盖段显示绿色斜纹，和黄色/红色警示区一致。
+    // 颜色与 bodyColor 的 <40% 绿保持一致，不单独进 tint.json。
+    const GREEN_ZONE_END = 40
+    const GREEN_COLOR = '#3fb950'
 
     const SOURCE_LABEL = {
       'cost-meter-ledger': 'cost-meter 账本',
       'billion-context': 'billion-context 实时统计',
     }
 
+    const WARN_TEXT = '仅计入新增'
+    const BACKFILL_LABEL = '统计此前'
+
+    function progressText(ratio) {
+      const pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)))
+      return pct + '%'
+    }
+
+    function errorText(err) {
+      if (err && err.message) return String(err.message)
+      return String(err || '回填失败')
+    }
+
+    /** 黄色三角感叹号，不依赖图标库。 */
+    function WarnIcon() {
+      return h(
+        'svg',
+        {
+          className: '__cm-warn-icon',
+          viewBox: '0 0 16 16',
+          width: 14,
+          height: 14,
+          'aria-hidden': 'true',
+        },
+        h('path', { d: 'M8 1.6 15 14H1L8 1.6Z', fill: '#e6a700' }),
+        h('path', { d: 'M8 5.6v3.8', stroke: '#1f1f1f', strokeWidth: 1.6, strokeLinecap: 'round' }),
+        h('circle', { cx: 8, cy: 11.7, r: 0.9, fill: '#1f1f1f' }),
+      )
+    }
+
     function Meter(props) {
       const sessionId = props.sessionId
       const [state, setState] = React.useState({ status: 'loading', data: null, meta: null })
+      const [refresh, setRefresh] = React.useState(0)
+      const [backfill, setBackfill] = React.useState(null)
+      const backfillTimer = React.useRef(0)
+
+      React.useEffect(() => {
+        setBackfill(null)
+        if (backfillTimer.current) {
+          window.clearInterval(backfillTimer.current)
+          backfillTimer.current = 0
+        }
+        return () => {
+          if (backfillTimer.current) {
+            window.clearInterval(backfillTimer.current)
+            backfillTimer.current = 0
+          }
+        }
+      }, [sessionId])
 
       React.useEffect(() => {
         let alive = true
@@ -304,7 +395,7 @@ window.__ModuleLoader__.load({
           alive = false
           window.clearInterval(timer)
         }
-      }, [sessionId])
+      }, [sessionId, refresh])
 
       // 交接请求轮询：/handoff 或 /handoff-file 在 host 端登记后由这里执行。
       React.useEffect(() => {
@@ -346,7 +437,83 @@ window.__ModuleLoader__.load({
         }
       }, [sessionId])
 
+      const backfillRunning = Boolean(
+        backfill && (backfill.status === 'starting' || backfill.status === 'running'),
+      )
+
+      function finishBackfill(jobId) {
+        if (backfillTimer.current) {
+          window.clearInterval(backfillTimer.current)
+          backfillTimer.current = 0
+        }
+        setBackfill({ status: 'done', progress: 1, jobId })
+        setRefresh((n) => n + 1)
+        window.setTimeout(() => setBackfill(null), 600)
+      }
+
+      function pollBackfill(jobId) {
+        if (backfillTimer.current) window.clearInterval(backfillTimer.current)
+        backfillTimer.current = window.setInterval(async () => {
+          try {
+            const res = await fetch(BACKFILL_ROUTE + '?jobId=' + encodeURIComponent(jobId), {
+              cache: 'no-store',
+              headers: { accept: 'application/json' },
+            })
+            const body = await res.json()
+            if (!body || !body.ok) throw new Error((body && body.error) || '查询回填状态失败')
+            if (body.status === 'done') {
+              finishBackfill(jobId)
+            } else if (body.status === 'error') {
+              window.clearInterval(backfillTimer.current)
+              backfillTimer.current = 0
+              setBackfill({ status: 'error', progress: 0, error: body.error || '回填失败' })
+            } else {
+              setBackfill({
+                status: body.status || 'running',
+                progress: Number(body.progress) || 0,
+                jobId,
+              })
+            }
+          } catch (err) {
+            window.clearInterval(backfillTimer.current)
+            backfillTimer.current = 0
+            setBackfill({ status: 'error', progress: 0, error: errorText(err) })
+          }
+        }, 300)
+      }
+
+      function startBackfill() {
+        if (!sessionId || backfillRunning) return
+        if (backfillTimer.current) {
+          window.clearInterval(backfillTimer.current)
+          backfillTimer.current = 0
+        }
+        setBackfill({ status: 'starting', progress: 0 })
+        fetch(BACKFILL_ROUTE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ sessionId }),
+        })
+          .then((res) => res.json())
+          .then((body) => {
+            if (!body || !body.ok) throw new Error((body && body.error) || '提交回填失败')
+            if (body.status === 'done') {
+              finishBackfill(body.jobId)
+              return
+            }
+            setBackfill({
+              status: body.status || 'running',
+              progress: Number(body.progress) || 0,
+              jobId: body.jobId,
+            })
+            pollBackfill(body.jobId)
+          })
+          .catch((err) => setBackfill({ status: 'error', progress: 0, error: errorText(err) }))
+      }
+
       const data = state.data
+      const migration = state.meta && state.meta.migration
+      const showWarn = Boolean(state.status === 'ok' && migration && migration.needed)
       if (state.status !== 'ok' || !data) {
         const reasons = {
           'no-session-id': '拿不到本会话 id',
@@ -364,15 +531,24 @@ window.__ModuleLoader__.load({
           h(
             'span',
             { className: '__cm-pill __cm-idle', title: tip },
-            h('span', { className: '__cm-label' }, '累计计费输入Tokens'),
+            h('span', { className: '__cm-label' }, '累计计费输入 Tokens'),
             h('span', { className: '__cm-track' }),
-            h('span', { className: '__cm-num' }, '-- / 500M'),
+            h(
+              'span',
+              { className: '__cm-num' },
+              '-- / ' + format(tintConfig.window > 0 ? tintConfig.window : DEFAULT_WINDOW),
+            ),
           ),
         )
       }
 
+      const limit = tintConfig.window > 0 ? tintConfig.window : DEFAULT_WINDOW
+      const warnPct = clampPct(tintConfig.warn, 60)
+      const dangerPct = clampPct(tintConfig.danger, 80)
+      const warnTokens = (limit * warnPct) / 100
+      const dangerTokens = (limit * dangerPct) / 100
       const input = Number(data.inputTokens) || 0
-      const pctRaw = LIMIT > 0 ? (input / LIMIT) * 100 : 0
+      const pctRaw = limit > 0 ? (input / limit) * 100 : 0
       const pct = Math.max(0, Math.min(100, pctRaw))
       const color = bodyColor(pct)
       const ctx = Number(data.contextTokens) || 0
@@ -385,15 +561,15 @@ window.__ModuleLoader__.load({
         .join(' + ')
 
       const tip = [
-        '累计计费输入：' + input.toLocaleString('en-US') + ' tokens（' + pctRaw.toFixed(1) + '% / 500M）',
+        '累计计费输入：' + input.toLocaleString('en-US') + ' tokens（' + pctRaw.toFixed(1) + '% / ' + format(limit) + '）',
         win > 0
           ? '上下文窗口占用：' + format(ctx) + ' / ' + format(win) + '（' + ctxPct + '%）'
           : '上下文窗口占用：本来源不提供',
         '本会话请求：' + (data.requests ?? 0) + ' 轮 · 折叠块：' + (data.blocks ?? 0),
-        input >= DANGER_TOKENS
-          ? '已达 500M：对话质量可能继续下降，建议把结论写进文件、新开对话续做。'
-          : input >= WARN_TOKENS
-            ? '已达 400M 预警点：每轮在回复开头报用量，每再涨 50M 报一次。'
+        input >= dangerTokens
+          ? '已达 ' + format(dangerTokens) + '：对话质量可能继续下降，建议把结论写进文件、新开对话续做。'
+          : input >= warnTokens
+            ? '已达 ' + format(warnTokens) + ' 预警点：每轮在回复开头报用量，每再涨 50M 报一次。'
             : '',
         '数据源：' + (sources || '未知') + '（每 ' + POLL_MS / 1000 + ' 秒刷新）',
       ]
@@ -406,18 +582,81 @@ window.__ModuleLoader__.load({
         h(
           'span',
           { className: '__cm-pill', title: tip },
-          h('span', { className: '__cm-label' }, '累计计费输入Tokens'),
+          h('span', { className: '__cm-label' }, '累计计费输入 Tokens'),
           h(
             'span',
             { className: '__cm-track' },
-            h('span', { className: '__cm-zone __cm-zone-warn' }),
-            h('span', { className: '__cm-zone __cm-zone-danger' }),
-            h('span', { className: '__cm-fill', style: { width: pct + '%', backgroundColor: color } }),
+            h(
+              'span',
+              {
+                className: '__cm-zone __cm-zone-green',
+                style: zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
+              },
+            ),
+            h(
+              'span',
+              {
+                className: '__cm-zone __cm-zone-warn',
+                style: zoneStyle(warnPct, dangerPct, tintConfig.warnColor),
+              },
+            ),
+            h(
+              'span',
+              {
+                className: '__cm-zone __cm-zone-danger',
+                style: zoneStyle(dangerPct, 100, tintConfig.dangerColor),
+              },
+            ),
+            h(
+              'span',
+              {
+                className: '__cm-fill',
+                style: { width: pct + '%', backgroundColor: color },
+              },
+            ),
           ),
-          h('span', { className: '__cm-num', style: { color } }, format(input) + ' / 500M'),
+          h('span', { className: '__cm-num', style: { color } }, format(input) + ' / ' + format(limit)),
           h('span', { className: '__cm-sep', style: { color } }, '·'),
           h('span', { className: '__cm-num', style: { color } }, pctRaw.toFixed(1) + '%'),
         ),
+        showWarn
+          ? h(
+              'span',
+              {
+                className: '__cm-warn',
+                title: '当前统计只包含插件安装后新增的 tokens；点击右侧按钮可补算此前的用量。',
+              },
+              h(WarnIcon, null),
+              h('span', { className: '__cm-warn-text' }, WARN_TEXT),
+              backfillRunning
+                ? h(
+                    'span',
+                    { className: '__cm-progress' },
+                    h(
+                      'span',
+                      { className: '__cm-progress-track' },
+                      h('span', {
+                        className: '__cm-progress-fill',
+                        style: { width: progressText(backfill.progress) },
+                      }),
+                    ),
+                    h('span', { className: '__cm-progress-pct' }, progressText(backfill.progress)),
+                  )
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: '__cm-warn-btn',
+                      onClick: startBackfill,
+                      title:
+                        backfill && backfill.status === 'error'
+                          ? backfill.error
+                          : '扫描该对话历史，把此前的 tokens 补进累计',
+                    },
+                    backfill && backfill.status === 'error' ? '重试' : BACKFILL_LABEL,
+                  ),
+            )
+          : null,
       )
     }
 
@@ -492,9 +731,13 @@ window.__ModuleLoader__.load({
      * 想临时验证效果可以改项目目录的 tint.json（例如降到 10 / 20），
      * 5 秒内就会生效，不需要重启 DSH。
      */
-    const tintConfig = { warn: 60, danger: 80, window: LIMIT }
-    const COLOR_WARN = '#e6a700'
-    const COLOR_DANGER = '#e5534b'
+    const tintConfig = {
+      warn: 60,
+      danger: 80,
+      window: DEFAULT_WINDOW,
+      warnColor: '#e6a700',
+      dangerColor: '#e5534b',
+    }
 
     /** 全量会话用量缓存：normalize 后的 id -> 会话摘要。 */
     const sidebarStore = { byId: {}, at: 0 }
@@ -733,6 +976,28 @@ window.__ModuleLoader__.load({
     /** 行内的相对时间/状态文本，不上色。 */
     const TIME_RE = /^\d+\s*(秒|分钟|小时|天|周|个月|年)$|^(刚刚|今天|昨天|前天)$/
 
+    /**
+     * 行内候选叶子元素缓存。React 复用会话行时行结构通常不变，
+     * 每轮 tick 不必再 querySelectorAll('*') 全量扫描。
+     * 行被重建（旧节点断开）时自动重新收集。
+     */
+    const leafCache = new WeakMap()
+
+    function leavesOf(root) {
+      const cached = leafCache.get(root)
+      if (cached && cached.length > 0 && cached.every((el) => el.isConnected)) return cached
+      const list = []
+      for (const item of root.querySelectorAll('*')) {
+        if (item.childElementCount > 0) continue
+        const text = String(item.textContent || '').trim()
+        if (!text) continue
+        if (TIME_RE.test(text)) continue
+        list.push(item)
+      }
+      leafCache.set(root, list)
+      return list
+    }
+
     /** 从探针向上找会话行容器：debug.log 的 row-probe 记录显示 class 里带 sessionRow。 */
     function rowRoot(el) {
       if (el && typeof el.closest === 'function') {
@@ -778,16 +1043,13 @@ window.__ModuleLoader__.load({
 
       // 停用状态：正文压暗 + 删除线；编号 "#N" 保持原色、不压暗、不划线。
       if (disabled) {
-        const offHits = []
-        for (const item of target.querySelectorAll('*')) {
-          if (item.childElementCount > 0) continue
-          const text = String(item.textContent || '').trim()
-          if (!text) continue
-          if (TIME_RE.test(text)) continue
-          offHits.push(item)
-        }
+        const offHits = leavesOf(target)
         const baseColor =
-          pct >= tintConfig.danger ? COLOR_DANGER : pct >= tintConfig.warn ? COLOR_WARN : ''
+          pct >= tintConfig.danger
+            ? tintConfig.dangerColor
+            : pct >= tintConfig.warn
+              ? tintConfig.warnColor
+              : ''
         for (const item of offHits) {
           const parts = splitTitle(item)
           if (parts) {
@@ -809,15 +1071,8 @@ window.__ModuleLoader__.load({
         return { pct, hits: 0, cleared: true }
       }
 
-      const color = pct >= tintConfig.danger ? COLOR_DANGER : COLOR_WARN
-      const hits = []
-      for (const item of target.querySelectorAll('*')) {
-        if (item.childElementCount > 0) continue
-        const text = String(item.textContent || '').trim()
-        if (!text) continue
-        if (TIME_RE.test(text)) continue
-        hits.push(item)
-      }
+      const color = pct >= tintConfig.danger ? tintConfig.dangerColor : tintConfig.warnColor
+      const hits = leavesOf(target)
 
       for (const item of hits) setTint(item, color)
       return { pct, hits: hits.length, color, kids: target.querySelectorAll('*').length }
@@ -873,7 +1128,7 @@ window.__ModuleLoader__.load({
           // 不是模型窗口占用率——窗口占用普遍只有 15%~50%，永远到不了 60%。
           const entry = lookupSession(sid)
           const used = entry ? Number(entry.inputTokens) || 0 : 0
-          const win = tintConfig.window > 0 ? tintConfig.window : LIMIT
+          const win = tintConfig.window > 0 ? tintConfig.window : DEFAULT_WINDOW
           const pct = win > 0 ? (used / win) * 100 : 0
           const title = (entry && entry.title) || readTitle(runtimeCtx, sid) || ''
           const result = paintRow(el, title, pct, disabledSet.has(sid))
@@ -997,6 +1252,19 @@ window.__ModuleLoader__.load({
 
     // 测试钩子：让冒烟脚本能直接验证标题递增规则。
     Meter.nextTitle = nextTitle
+    Meter.helpers = {
+      format,
+      clampPct,
+      zoneStyle,
+      isHexColor,
+      hexToRgba,
+      bodyColor,
+      buildBootstrapPrompt,
+      greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
+      warnText: () => WARN_TEXT,
+      backfillLabel: () => BACKFILL_LABEL,
+      progressText,
+    }
     RowTint.derive = { sidOf, normId, paintRow }
     DisableToggle.derive = { sidOf, toggleDisabled, disabledSet }
 
@@ -1068,6 +1336,8 @@ window.__ModuleLoader__.load({
               if (Number.isFinite(Number(body.window)) && Number(body.window) > 0) {
                 tintConfig.window = Number(body.window)
               }
+              if (isHexColor(body.warnColor)) tintConfig.warnColor = body.warnColor
+              if (isHexColor(body.dangerColor)) tintConfig.dangerColor = body.dangerColor
             } catch {
               // 拉不到就沿用当前阈值
             }

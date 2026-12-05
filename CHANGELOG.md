@@ -1,6 +1,6 @@
 # 变更记录
 
-本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。
+本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
 ## [Unreleased]
 
@@ -9,12 +9,30 @@
 - 包名由 `dsh-context-meter` 改为 `dsh-usage-bar`，并同步 `cordis.patch.yml` 的 `name`、`src/client.js` 的 ModuleLoader `id`、`scripts/install-profile.mjs` 的 `NAME`、`tests/smoke.mjs` 的断言。加载器按包名匹配模块工厂，四处必须一致，否则启动横幅报 `web boot: … did not activate`。
 - `package.json` 补齐发布元数据：`author`、`repository`、`homepage`、`bugs`、`engines.dsh`，并去掉 `private`。
 - `LICENSE` 版权署名改为 `Copyright (c) 2026 HydronPlus`。
-- `README.md` 安装章节改写为 npm / GitHub / 本地 link 三种方式，新增「发布」章节。
+- `README.md` 安装章节改写为 npm / GitHub / 本地 link 三种方式。
+- 顶栏与侧栏统一以 `tint.json` 的 `window` 为计费上限：顶栏百分比、空态 `-- / 上限`、tooltip 预警点都随它变化，删除客户端写死的 `LIMIT = 500M`。
+- 顶栏两个预警点改为 `window` 的 80% / 100%（默认仍是 400M / 500M），文案里的数字自动换算。
+- `tint.json` 新增 `warnColor` / `dangerColor`，侧栏与顶栏的黄色、红色共享；host 校验颜色格式并小写化，非法值回落默认。
+- 顶栏轨道警示区的位置与颜色改为按 `warn` / `danger` 动态计算，不再写死 60% / 80%。
+- 窄屏（≤1100px）隐藏顶栏文字标签，只保留轨道与数字，避免 header 被裁。
+- 侧栏着色对行内叶子节点加 `WeakMap` 缓存，减少每 2.5 秒的全量 `querySelectorAll`。
+- 顶栏标签统一为「累计计费输入 Tokens」。
+- 进度条绿色档（0–40%）的未覆盖部分加上与警示区同角度、同节奏的绿色斜纹；填充条本身保持实心。
+- 新增自采用量数据源：host 监听 DSH `session/event` 的 `assistant/message`，把 `usage` 累加到 `~/.dsh/storages/dsh-usage-bar/usage.json`；cost-meter 与 billion-context 都缺失时进度条仍有数据，三源合并取较大值。
+- 新增旧对话回填：自采没有历史时，顶栏显示「仅计入新增」警告；点「统计此前」扫描该会话 zstd 日志、把历史用量补进基线并置 `historyApplied`，完成后警告消失、累计值显示总量。新增 `POST/GET /context-meter/backfill` 与 `src/lib/usage-backfill.js`、`src/lib/usage-migration.js`。
+
+### 修复
+
+- `/handoff` 新会话引导不再硬编码旧工作区路径（`cwd/Config/AGENTS.md`、`cwd/Config/MEMORY/MEMORY.md`），改为提示按存在的 AGENTS.md、README.md、MEMORY/MEMORY.md 读取。
+- `docs/DETAIL.md` 两处命令/路径修正（`node tests/smoke.mjs`、`./src/lib/ledger-stats.js`）。
+- smoke 新增 `/context-meter/tint` 路由断言，以及 client helpers 断言（`clampPct` / `zoneStyle` / `isHexColor` / `buildBootstrapPrompt`）；新增自采存储测试（`foldUsage` 累加、非法值忽略、落盘后重新加载）与回填测试（zstd 帧扫描、进度 100%、`needsBackfill` 新/旧对话三态）。
 
 ### 文档
 
+- 中英文 README 同步阈值、颜色、`window` 与 handoff 引导清单的新规则。
 - 修正 `README.md` 手动安装里的 node 路径：去掉不存在的 `x64` 层，改为 `resources/runtime/primary-runtime/dependencies/…`。
 - 修正 `README.md` 与 `docs/Development.md` 对按钮定位的描述：按钮注册在 `sidebar.workspaces.session.row.action` 槽位，槽位 `order: -100` 使它排在「…」之前；按钮自身的 CSS `order:-1` 只作用于动作区内部。
+- 仓库文档按 `C:\Agents Workspace\Shared\Standards\Repo-Docs.md` 重写：根 `README.md` 改为英文并带语言切换，新增 `docs/readme/README_zh.md` 中文完整版，维护者「发布」步骤移入 `docs/Development.md`。
 - 更新 `memory/Handoff.md` 中 7-Zip 工具的路径到 `C:\Agents Workspace\Shared\Tools\Unpack\`。
 
 ## [0.1.0] — 2026-12-05

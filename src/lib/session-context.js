@@ -83,21 +83,31 @@ function readTail(file) {
   return buffer
 }
 
-/** 逐个 magic 位置解压，容忍被尾部边界截断的帧。 */
-function decodeLines(buffer) {
-  const lines = []
+/**
+ * 逐个 magic 位置解压，返回每帧的压缩字节范围与文本行。
+ * 容忍被尾部边界截断的帧；坏帧跳过，不影响其他帧。
+ */
+export function decodeFrames(buffer) {
+  const frames = []
   let at = buffer.indexOf(MAGIC)
   while (at >= 0) {
+    const next = buffer.indexOf(MAGIC, at + 4)
+    const end = next >= 0 ? next : buffer.length
     try {
-      const text = zstdDecompressSync(buffer.subarray(at)).toString('utf8')
-      for (const line of text.split('\n')) {
-        if (line.trim()) lines.push(line)
-      }
+      const text = zstdDecompressSync(buffer.subarray(at, end)).toString('utf8')
+      const lines = text.split('\n').filter((line) => line.trim())
+      frames.push({ at, bytes: end - at, lines })
     } catch {
       // 帧不完整，跳过
     }
-    at = buffer.indexOf(MAGIC, at + 4)
+    at = next
   }
+  return frames
+}
+
+function decodeLines(buffer) {
+  const lines = []
+  for (const frame of decodeFrames(buffer)) lines.push(...frame.lines)
   return lines
 }
 
@@ -123,6 +133,13 @@ function readUsage(file) {
     window: DEFAULT_WINDOW,
     pct: (used / DEFAULT_WINDOW) * 100,
   }
+}
+
+/** 按会话 id 找会话日志文件；找不到返回 null。 */
+export function findSessionFile(sessionId) {
+  const key = normalizeId(sessionId)
+  if (!key) return null
+  return sessionIndex().get(key) || null
 }
 
 /**

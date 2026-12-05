@@ -9,6 +9,19 @@ assert.equal(typeof host.apply, 'function')
 const routes = {}
 const commands = []
 const fakeCtx = {
+  effect(fn) {
+    const cleanup = fn()
+    assert.equal(typeof cleanup, 'function', 'apply 顶层 effect 应返回清理函数')
+    return cleanup
+  },
+  on(event, handler) {
+    assert.equal(typeof handler, 'function', `事件 ${event} 应有处理函数`)
+    return () => {}
+  },
+  get(name) {
+    assert.equal(typeof name, 'string', 'ctx.get 应传服务名')
+    return undefined
+  },
   inject(deps, cb) {
     if (deps.includes('webServer')) {
       cb({
@@ -158,6 +171,20 @@ console.log('host ok: disabled route GET/POST/405/400')
 // handoff 命令会顺手把原会话标记为停用，这里把测试用的 sess-abc 清掉，避免污染 disabled.json
 await disabledRoute.handler(bodyReq({ id: 'sess-abc', disabled: false }), fakeRes)
 
+// tint 配置：文件里缺颜色字段时也要补齐为合法 hex
+const tintRoute = routes['/context-meter/tint']
+assert.ok(tintRoute, '应注册 tint 配置路由')
+status = 0
+body = ''
+await tintRoute.handler({ method: 'GET', url: '/context-meter/tint' }, fakeRes)
+assert.equal(status, 200)
+const tint = JSON.parse(body)
+assert.equal(tint.ok, true)
+assert.match(tint.warnColor, /^#[0-9a-f]{6}$/, 'warnColor 应为 #rrggbb')
+assert.match(tint.dangerColor, /^#[0-9a-f]{6}$/, 'dangerColor 应为 #rrggbb')
+assert.ok(tint.window > 0, '上限应为正数')
+console.log('host ok: tint =', tint.warnColor, tint.dangerColor, '| window =', tint.window)
+
 // 账本命中分支：从 cost-meter 账本里取一个真实会话 id，验证合并逻辑
 const { readFile } = await import('node:fs/promises')
 const { homedir } = await import('node:os')
@@ -279,6 +306,167 @@ const cases = [
 for (const [input, want] of cases) {
   assert.equal(headerReg.component.nextTitle(input), want, 'nextTitle(' + input + ')')
 }
+// 顶栏纯函数：阈值换算、警示区位置、颜色合法性与交接引导清单
+const helpers = headerReg.component.helpers
+assert.ok(helpers, 'header 组件应暴露 helpers 供测试')
+assert.equal(helpers.clampPct(-1, 0), 0, '负数百分比应收敛到 0')
+assert.equal(helpers.clampPct(120, 0), 100, '超过 100 应收敛到 100')
+assert.equal(helpers.clampPct(Number.NaN, 7), 7, '非数字应回退')
+assert.equal(helpers.isHexColor('#E6A700'), true)
+assert.equal(helpers.isHexColor('red'), false)
+const zone = helpers.zoneStyle(60, 80, '#e6a700')
+assert.equal(zone.left, '60%')
+assert.equal(zone.width, '20%')
+assert.ok(String(zone.backgroundImage).includes('rgba(230,167,0,'), '警示区应使用配置颜色')
+const green = helpers.greenZone()
+assert.equal(green.left, '0%')
+assert.equal(green.width, '40%')
+assert.ok(String(green.backgroundImage).includes('rgba(63,185,80,'), '绿色档未覆盖段应使用绿色斜纹')
+const boot = helpers.buildBootstrapPrompt('C:/tmp/handoff.md', 'C:/proj', '~/.dsh/AGENTS.md')
+assert.ok(!boot.includes('/Config/'), '引导清单不应再出现旧 Config 路径')
+assert.ok(boot.includes('AGENTS.md（若存在）'), '引导清单应标注项目文件可能不存在')
+assert.equal(helpers.warnText(), '仅计入新增', '顶栏警告文案')
+assert.equal(helpers.backfillLabel(), '统计此前', '回填按钮文案')
+assert.equal(helpers.progressText(0.456), '46%', '回填进度应按百分比取整')
+console.log('client ok: helpers clamp/zone/green/bootstrap/backfill')
+
+// 自采用量存储：纯累加、非法值忽略、落盘后可重新加载
+const { createUsageStore, foldUsage, toInputTokens } = await import('../src/lib/usage-store.js')
+const record = foldUsage(null, {
+  inputTokens: 10,
+  cacheReadTokens: 3,
+  cacheWriteTokens: 2,
+  outputTokens: 5,
+})
+assert.equal(record.input, 10)
+assert.equal(record.cacheRead, 3)
+assert.equal(record.cacheWrite, 2)
+assert.equal(record.output, 5)
+assert.equal(record.requests, 1)
+assert.equal(toInputTokens(record), 13, '累计计费输入 = input + cacheRead')
+const again = foldUsage(record, { inputTokens: 1, cacheReadTokens: -5, outputTokens: 2 })
+assert.equal(again.input, 11)
+assert.equal(again.cacheRead, 3, '非法/负数不应累加')
+assert.equal(again.requests, 2)
+
+const { mkdtemp, rm } = await import('node:fs/promises')
+const { tmpdir } = await import('node:os')
+const { join: joinPath } = await import('node:path')
+const dir = await mkdtemp(joinPath(tmpdir(), 'dsh-usage-bar-'))
+try {
+  const file = joinPath(dir, 'usage.json')
+  const store = createUsageStore({ file, flushMs: 0 })
+  store.load()
+  assert.equal(store.fold('', { inputTokens: 1 }), null, '空 sessionId 应忽略')
+  const saved = store.fold('session-abc', { inputTokens: 9, cacheReadTokens: 2, outputTokens: 4 })
+  assert.equal(saved.input, 9)
+  assert.equal(store.size(), 1)
+  assert.equal(store.getByAny(['abc']).input, 9, '应兼容 session- 前缀')
+  assert.ok(store.flush(), '落盘应成功')
+  store.dispose()
+
+  const reloaded = createUsageStore({ file })
+  reloaded.load()
+  assert.equal(reloaded.size(), 1, '重新加载应恢复会话')
+  assert.equal(reloaded.get('session-abc').cacheRead, 2)
+  assert.equal(reloaded.get('session-abc').requests, 1)
+  assert.equal(reloaded.lastError(), null)
+  const savedRecord = reloaded.get('session-abc')
+  assert.equal(savedRecord.historyApplied, false, '新记录默认未回填')
+  assert.ok(savedRecord.firstSeenAt > 0, '应记录首次写入时间')
+  assert.ok(reloaded.startedAt() > 0, 'store 应有启动时间')
+
+  const merged = reloaded.setBaseline('abc', { input: 100, cacheRead: 50, output: 10, requests: 5 })
+  assert.equal(merged.input, 100)
+  assert.equal(merged.historyApplied, true, '回填后应标记已回填')
+  assert.equal(toInputTokens(merged), 150)
+  const lower = reloaded.setBaseline('abc', { input: 20, cacheRead: 1 })
+  assert.equal(lower.input, 100, '回填基线不应把已有值调小')
+  assert.equal(lower.requests, 5)
+  reloaded.dispose()
+} finally {
+  await rm(dir, { recursive: true, force: true })
+}
+console.log('client ok: usage-store fold/persist')
+
+// 回填扫描：构造两帧 zstd 日志，累加 usage 并回报进度
+const { zstdCompressSync } = await import('node:zlib')
+const { writeFile: writeFileAsync } = await import('node:fs/promises')
+const { scanSessionUsage } = await import('../src/lib/usage-backfill.js')
+const { needsBackfill } = await import('../src/lib/usage-migration.js')
+
+const logDir = await mkdtemp(joinPath(tmpdir(), 'dsh-usage-backfill-'))
+try {
+  const logFile = joinPath(logDir, 'session.v4.jsonl.zstd')
+  const frame = (obj) =>
+    zstdCompressSync(Buffer.from(JSON.stringify(obj) + '\n', 'utf8'))
+  const frames = [
+    frame({ type: 'assistant/message', data: { usage: { inputTokens: 4, cacheReadTokens: 6 } } }),
+    frame({
+      type: 'assistant/message',
+      data: { usage: { inputTokens: 1, outputTokens: 2, cacheWriteTokens: 3 } },
+    }),
+    frame({ type: 'user/message', data: {} }),
+  ]
+  await writeFileAsync(logFile, Buffer.concat(frames))
+  let lastProgress = -1
+  const scanned = await scanSessionUsage(logFile, {
+    onProgress: (p) => {
+      lastProgress = p
+    },
+  })
+  assert.equal(scanned.input, 5)
+  assert.equal(scanned.cacheRead, 6)
+  assert.equal(scanned.output, 2)
+  assert.equal(scanned.cacheWrite, 3)
+  assert.equal(scanned.requests, 2)
+  assert.equal(lastProgress, 1, '扫描进度应到 100%')
+
+  const created = Date.now() - 10 * 60 * 1000
+  assert.equal(
+    needsBackfill({
+      self: { input: 1, historyApplied: false },
+      ledger: null,
+      bili: null,
+      sessionCreatedAt: created,
+      startedAt: Date.now(),
+    }).needed,
+    true,
+    '旧对话自采记录应提示回填',
+  )
+  assert.equal(
+    needsBackfill({
+      self: { input: 1, historyApplied: true },
+      sessionCreatedAt: created,
+      startedAt: Date.now(),
+    }).needed,
+    false,
+    '已回填不再提示',
+  )
+  assert.equal(
+    needsBackfill({
+      self: { input: 1 },
+      ledger: {},
+      sessionCreatedAt: created,
+      startedAt: Date.now(),
+    }).needed,
+    false,
+    '账本有数据不提示',
+  )
+  assert.equal(
+    needsBackfill({
+      self: { input: 1 },
+      sessionCreatedAt: Date.now(),
+      startedAt: Date.now() - 1000,
+    }).needed,
+    false,
+    '新对话不提示',
+  )
+  console.log('client ok: backfill scan/migration')
+} finally {
+  await rm(logDir, { recursive: true, force: true })
+}
+
 console.log(
   'client ok: slots =',
   registrations.map((r) => r.config.name).join(' + '),

@@ -9,7 +9,7 @@
 
 所以由 host 进程注册一个同源路由，读文件 + fetch 都在 Node 侧完成。这也是 `dsh-token-usage` 的做法（host 注册 `/token-usage/stats`，浏览器 fetch 同源路径）。
 
-## 两个数据源与合并规则
+## 三个数据源与合并规则
 
 ### cost-meter 账本（主）
 
@@ -30,25 +30,32 @@
 
 `/__bili/stats` 的 `sessions[]`，提供 `inputTokens`、`contextTokens`、`contextWindow`、`blocks`、`cacheHitPct` 等实时字段。它的局限是只保留本进程见过的会话，老对话查不到。
 
+### 自采用量（兜底）
+
+`~/.dsh/storages/dsh-usage-bar/usage.json`。host 监听 DSH 的 `session/event`，取 `assistant/message` 的 `data.usage`（`inputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `outputTokens`），按 sessionId 累加；500ms 防抖，原子写（tmp + rename），落盘失败只记 `lastError`，不影响查询。它只统计插件装上之后产生的用量，不回溯历史；`toInputTokens = input + cacheRead`，与账本口径一致。cost-meter 和 billion-context 都不可用时，这一源让进度条仍有数字。旧对话首次被自采到时，stats 返回 `migration.needed`，顶栏显示「仅计入新增」警告；点「统计此前」调用 `POST /context-meter/backfill`，host 扫描该会话日志、把历史累加进基线并置 `historyApplied=true`，完成后警告消失。
+
 ### 合并
 
-`mergeSession(ledger, bili)`：
+`mergeSession(ledger, bili, self, selfId)`：
 
-- `inputTokens` / `cachedTokens` / `outputTokens` / `requests` 取两者较大值（两个来源都是下界，取大更接近真实）；
-- `contextTokens` / `contextWindow` / `blocks` 优先用 billion-context（账本不提供）；
-- `source` 拼成 `cost-meter-ledger+billion-context` 这类字符串，界面 tooltip 会显示。
+- `inputTokens` / `cachedTokens` / `outputTokens` / `requests` 取三个来源的较大值（每个来源都是下界，取大更接近真实）；
+- `contextTokens` / `contextWindow` / `blocks` 优先用 billion-context（账本与自采不提供）；
+- 只有自采有记录时，用 `selfId` 兜底 `id`；
+- `source` 按实际命中拼成 `self+cost-meter-ledger+billion-context` 这类字符串，界面 tooltip 会显示。
 
 ## host 半边（src/index.js + src/lib/*.js）
 
 - `apply(ctx)` 里 `ctx.inject(['webServer'], ...)`，用 `webServer.register({ kind: 'exact', path: '/context-meter/stats', handler })` 注册只读 GET 路由，并用 `ctx.effect` 绑定清理函数。
+- 回填：`POST /context-meter/backfill` 按 `sessionId` 建 job 并扫描该会话日志；`GET /context-meter/backfill?jobId=` 返回 `{status, progress, result}`。扫描完成后把历史累加进 `usage-store` 的基线并置 `historyApplied`，job 10 分钟后清理。
 - 端口探测：`ZONE_PORT_BASE = 18787`，遍历 18787-18796，命中后缓存 30 秒；数据本身缓存 2.5 秒。
 - 返回结构：
   ```json
   {
     "ok": true,
     "sessions": [{ "id": "session-<uuid>", "inputTokens": 0, "...": "..." }],
-    "session": { "id": "...", "inputTokens": 0, "requests": 0, "source": "cost-meter-ledger+billion-context" },
-    "sources": ["cost-meter-ledger", "billion-context"],
+    "session": { "id": "...", "inputTokens": 0, "requests": 0, "source": "self+cost-meter-ledger+billion-context" },
+    "sources": ["self", "cost-meter-ledger", "billion-context"],
+    "migration": { "needed": false },
     "ledgerError": null,
     "fetchedAt": 0
   }
@@ -66,19 +73,19 @@
 
 ## 显示规则
 
-一行三段：`累计计费输入Tokens` + 进度条 + `250M / 500M · 50.0%`。
+一行三段：`累计计费输入 Tokens` + 进度条 + `250M / 500M · 50.0%`（示例为默认 500M 上限）。
 
-| 累计 / 500M | 进度条本体与两个数字 |
+| 累计 / window（默认 500M） | 进度条本体与两个数字 |
 |---|---|
 | 0–40% | 绿 `#3fb950` |
 | 40–60% | 白 `#ffffff` |
-| 60–80% | 黄 `#e6a700` |
-| 80–100% | 红 `#e5534b` |
+| 60–80% | 黄 `warnColor`（默认 `#e6a700`） |
+| 80–100% | 红 `dangerColor`（默认 `#e5534b`） |
 | > 100% | 红，进度条按 100% 填满，数字显示真实值 |
 
-轨道为灰色 `rgba(128,128,128,.30)`，上面叠两段斜纹警示区：60–80% 黄斜纹、80–100% 红斜纹（`repeating-linear-gradient(45deg, …)`）。
+`warn` / `danger` / `window` / `warnColor` / `dangerColor` 都在 `tint.json`，改完 5 秒内生效。轨道为灰色 `rgba(128,128,128,.30)`，上面叠两段斜纹警示区：`warn`–`danger` 用警告色、`danger`–100% 用危险色（`repeating-linear-gradient(45deg, …)`），位置随阈值移动；绿色档（0–40%）的未覆盖部分也叠同角度、同节奏的绿色斜纹，填充条本身保持实心。
 
-悬停 tooltip 显示：累计 token 精确值、窗口占用与百分比、请求轮次、折叠块数、实际数据源；达到 400M / 500M 时追加 AGENTS 里对应的预警说明。
+悬停 tooltip 显示：累计 token 精确值、窗口占用与百分比、请求轮次、折叠块数、实际数据源；达到 `window` 的 80% / 100% 时追加 AGENTS 里对应的预警说明（默认 400M / 500M，文案里的数字随 `window` 自动换算）。
 
 ## 空态
 
@@ -94,19 +101,19 @@
 
 对齐 `~/.dsh/AGENTS.md` 的「上下文与累计用量」：
 
-- 400M（80%）：tooltip 提示「已达 400M 预警点：每轮在回复开头报用量，每再涨 50M 报一次」。
-- 500M（100%）：tooltip 提示「对话质量可能继续下降，建议把结论写进文件、新开对话续做」。
+- `window` 的 80%（默认 400M）：tooltip 提示「已达 400M 预警点：每轮在回复开头报用量，每再涨 50M 报一次」。
+- `window` 的 100%（默认 500M）：tooltip 提示「对话质量可能继续下降，建议把结论写进文件、新开对话续做」。
 
 ## 调试
 
 - 离线冒烟（不需要 DSH 在跑）：
   ```
-  node scripts/smoke.mjs
+  node tests/smoke.mjs
   ```
   覆盖：路由注册与 GET、POST 405、账本命中合并、client 的 `__ModuleLoader__` 契约与 slot order。
 - 数据层单独验证：
   ```
-  node --input-type=module -e "import('./lib/ledger-stats.js').then(m=>m.fetchLedgerSession('<uuid>')).then(console.log)"
+  node --input-type=module -e "import('./src/lib/ledger-stats.js').then(m=>m.fetchLedgerSession('<uuid>')).then(console.log)"
   ```
 - 装好后在浏览器控制台可看到 `/context-meter/stats?sessionId=...` 的响应。
 
@@ -150,14 +157,15 @@
 
 最初按「上下文窗口占用率」实现，实测 264 个会话里最高只到 49.5%——DSH 的 1M 窗口远大于实际使用量，60% 阈值永远触发不了。所以改成和顶部进度条同一口径：
 
-**累计计费输入 / 500M**，其中累计计费输入 = 该会话历次请求的输入 token 总和。
+**累计计费输入 / window（默认 500M）**，其中累计计费输入 = 该会话历次请求的输入 token 总和。
 
-数据取两条路，取较大值：
+数据取三条路，取较大值：
 
 1. **cost-meter 账本** `~/.dsh/storages/cost-meter/ledger.json`：`days[].sessions[]` 里每天记一行，累加 `input + cacheRead`。覆盖全部历史会话（266 个），不依赖 billion-context 是否见过。
 2. **billion-context 实时统计** `/__bili/stats` 的 `inputTokens`：只覆盖本进程见过的会话，做补充。
+3. **插件自采** `~/.dsh/storages/dsh-usage-bar/usage.json`：监听 `assistant/message` 的 `data.usage` 累加，只统计装上之后的用量；前两条都不可用时仍能让侧栏着色工作。旧对话可在顶栏点「统计此前」补算历史。
 
-阈值在 `tint.json`（`warn` / `danger` / `window`），host 每次请求都重新读文件，浏览器端每 5 秒拉一次，所以改文件即可热调。
+阈值和颜色在 `tint.json`（`warn` / `danger` / `window` / `warnColor` / `dangerColor`），host 每次请求都重新读文件并校验颜色格式，浏览器端每 5 秒拉一次，所以改文件即可热调；`window` 同时驱动顶栏百分比、预警点和侧栏标题着色。
 
 ### 探测链路
 

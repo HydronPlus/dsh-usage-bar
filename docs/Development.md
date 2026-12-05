@@ -7,8 +7,11 @@
 ```
 src/          插件代码（host 入口 index.js、client 入口 client.js、lib/ 数据层）
 tests/        离线冒烟测试
-scripts/      开发与安装工具
+scripts/      开发、安装与版本日志工具
 docs/         设计文档与本文件
+Versions/     版本日志（A/B/R，入库）
+Pre-release/  B 版本冻结快照（不进 git）
+Release/      R 版本冻结快照（不进 git）
 memory/       本机私有笔记（不进 git）
 resource/     本机备份（不进 git）
 ```
@@ -19,7 +22,7 @@ resource/     本机备份（不进 git）
 |---|---|---|
 | `debug.log` | host（`POST /context-meter/debug`） | 浏览器端上报的 DOM 探测与着色结果 |
 | `disabled.json` | host | 「标记停用」状态 |
-| `tint.json` | 人手动改 | 着色阈值，5 秒生效 |
+| `tint.json` | 人手动改 | 着色阈值与颜色（`warn` / `danger` / `window` / `warnColor` / `dangerColor`），5 秒生效 |
 
 `tint.example.json` 是入库的模板，真实 `tint.json` 被 gitignore。
 
@@ -54,7 +57,7 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 ## 几处容易踩的地方
 
 - **profile 的 package.json 不能带 BOM**，否则 DSH 进入恢复模式。Node 写文件用 `'utf8'`，PowerShell 的 `Out-File` 会加 BOM。
-- **槽位 order 决定顺序**，但只在同一容器内有效。按钮注册的槽位 `order: -100` 使其排在「…」左侧；按钮自身的 CSS `order:-1`（`src/client.js:61`）只在动作区内部起作用，二者别混。
+- **槽位 order 决定顺序**，但只在同一容器内有效。按钮注册的槽位 `order: -100` 使其排在「…」左侧；按钮自身的 CSS `order:-1`（`src/client.js:54`）只在动作区内部起作用，二者别混。
 - **侧栏没有标题槽位**，着色只能操作 DOM。行容器 class 含 `sessionRow`，用 `closest` 定位；宿主改版后这里最先失效。
 - **停用状态的标题拆分**会临时改 DOM，每轮 tick 先合并再重拆，属于自愈式 hack。
 - **billion-context 的 18787 端口**只在它运行时可用；读不到就退化为只用 cost-meter 账本，不要当成致命错误。
@@ -68,3 +71,28 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 3. 重启 DSH，确认顶栏进度条有数字、侧栏颜色出现、`/` 菜单里有两条命令
 
 只跑前两步不算验证完成——渲染层是 DOM hack，必须实际加载看过。
+
+## 发布
+
+版本分级（A/B/R）、版本日志、`Pre-release/`/`Release/` 快照与 Release notes，按 `C:\Agents Workspace\Shared\Standards\Versioning.md` 执行。
+
+发布前检查：
+
+1. `package.json` 的 `name`、`cordis.patch.yml` 的 `name`、`src/client.js` 里 `__ModuleLoader__.load({ id })` 三处必须是同一个字符串 `dsh-usage-bar`。加载器按**包名**匹配模块工厂，三者不一致时会二次拉取同一个 bundle 并抛 `duplicate factory registration`，表现为启动横幅 `web boot: … did not activate`。
+2. `node scripts/version.mjs check` 通过：`package.json.version` 与最新 `Versions/` 日志一致，索引完整。
+3. `npm pack --dry-run` 核对包内容（`files` 白名单，不含 `memory/`、`resource/`、`node_modules/`、`Pre-release/`、`Release/`）。
+4. `node tests/smoke.mjs` 全绿。
+
+发布（Alpha Release 不发；只有 Beta Release / Official Release 才发布）：
+
+1. 写版本日志：`node scripts/version.mjs new B 0.2.0`（或 `R 1.0.0`），填「相较上一版的修改」和版本名称；命令里的 `A` / `B` / `R` 是脚本参数简称，日志目录用全称（`Versions/Beta Release/`），标题两行（`dsh-usage-bar: B-v0.2.0` + 版本名称 `-B-v0.2.0`）。
+2. 改 `package.json.version` 为纯 `X.Y.Z`，commit。
+3. 打 tag、推送：`git tag v0.2.0`、`git push origin main --tags`。
+4. 冻结快照到 `Pre-release/B-v0.2.0/{source,dist}` 或 `Release/R-v1.0.0/{source,dist}`；`source` 用 `git archive`，`dist` 用 `npm pack` 的 tgz。
+5. GitHub Release 标题两行：`dsh-usage-bar: B-v0.2.0` + `Beta Release-B-v0.2.0`（勾 Pre-release），或 `dsh-usage-bar: R-v1.0.0` + `Official Release-R-v1.0.0`（勾 Latest）；notes 从 `docs/releases/_template.md` 生成，Official Release 要两份 `<details>`，默认展开「上次 Release → 本次」。
+6. 需要 npm 时发布：`npm publish --registry=https://registry.npmjs.org`；A 不发 npm。
+7. 发布后实测 `npm view dsh-usage-bar version` 与 `npm pack --dry-run` 的文件清单，不要只看命令行回执。
+
+npm 发布必须走官方源，npmmirror 等镜像只能读不能发。
+
+Alpha Release 版本只写 `Versions/Alpha Release/`、把 `package.json.version` 同步为日志版本、本地 commit（不 push），不打 tag、不发 Release、不 publish。
