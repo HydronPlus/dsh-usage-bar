@@ -61,12 +61,14 @@ window.__ModuleLoader__.load({
 .__cm-progress-track{width:56px;height:4px;border-radius:2px;background:rgba(230,167,0,.25);overflow:hidden}
 .__cm-progress-fill{display:block;height:100%;background:#e6a700;transition:width .2s linear}
 .__cm-progress-pct{font-variant-numeric:tabular-nums}
+.__cm-banner .__cm-progress-track{width:180px}
 .__cm-banner{position:fixed;left:50%;transform:translateX(-50%);z-index:900;
-  display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:8px;
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;
+  max-width:calc(100vw - 32px);padding:7px 14px;border-radius:8px;
   background:rgba(43,36,24,.96);border:1px solid rgba(230,167,0,.55);
-  color:#e6a700;font-size:12px;line-height:18px;white-space:nowrap;
+  color:#e6a700;font-size:13px;line-height:20px;white-space:nowrap;
   box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:auto}
-.__cm-banner-text{opacity:.92}
+.__cm-banner-text{opacity:.92;white-space:normal}
 .__cm-banner-btn{padding:0 8px;border:1px solid rgba(230,167,0,.45);border-radius:4px;
   background:transparent;color:inherit;font:inherit;font-size:11px;line-height:16px;cursor:pointer}
 .__cm-banner-btn:hover{background:rgba(230,167,0,.18)}
@@ -323,8 +325,8 @@ window.__ModuleLoader__.load({
       'billion-context': 'billion-context 实时统计',
     }
 
-    const WARN_TEXT = '仅计入新增'
-    const BACKFILL_LABEL = '统计此前'
+    const WARN_TEXT = 'dsh-usage-bar（估算值）'
+    const BACKFILL_LABEL = '统计历史Tokens'
 
     function progressText(ratio) {
       const pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)))
@@ -549,8 +551,10 @@ window.__ModuleLoader__.load({
       }
 
       const data = state.data
-      // 本版常驻：当前会话拿到 stats 就显示，不依赖旧对话判定。
-      const showWarn = state.status === 'ok' && Boolean(sessionId)
+      // 只有自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据时才提示。
+      const migration = state.meta && state.meta.migration
+      const showWarn =
+        state.status === 'ok' && Boolean(sessionId) && Boolean(migration && migration.needed)
       if (state.status !== 'ok' || !data) {
         const reasons = {
           'no-session-id': '拿不到本会话 id',
@@ -664,13 +668,28 @@ window.__ModuleLoader__.load({
                   className: '__cm-banner',
                   role: 'status',
                   style: { top: bannerTopPx + 'px' },
-                  title: '当前统计只包含插件启用后新增的 tokens；点击「统计此前」可补算此前的用量。',
+                  title: '当前统计只包含插件启用后新增的 tokens；点击「统计历史Tokens」会扫描该对话历史，把此前的 tokens 补进累计。',
                 },
                 h(WarnIcon, null),
                 h('span', { className: '__cm-banner-text' }, WARN_TEXT + '：当前统计只包含插件启用后新增的 tokens'),
                 backfillRunning
-                  ? h('span', { className: '__cm-banner-btn __cm-banner-busy' }, '统计中…')
-                  : h(
+                  ? h(
+                      'span',
+                      { className: '__cm-progress', title: '正在扫描该对话的历史日志' },
+                      h('span', { className: '__cm-banner-text' }, '统计中'),
+                      h(
+                        'span',
+                        { className: '__cm-progress-track' },
+                        h('span', {
+                          className: '__cm-progress-fill',
+                          style: { width: Math.round((Number(backfill.progress) || 0) * 100) + '%' },
+                        }),
+                      ),
+                      h('span', { className: '__cm-progress-pct' }, progressText(backfill.progress)),
+                    )
+                  : null,
+                !backfillRunning
+                  ? h(
                       'button',
                       {
                         type: 'button',
@@ -682,7 +701,8 @@ window.__ModuleLoader__.load({
                             : '扫描该对话历史，把此前的 tokens 补进累计',
                       },
                       backfill && backfill.status === 'error' ? '重试' : BACKFILL_LABEL,
-                    ),
+                    )
+                  : null,
               ),
               document.body,
             )

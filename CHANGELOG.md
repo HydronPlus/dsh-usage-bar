@@ -2,6 +2,23 @@
 
 本文件记录 dsh-usage-bar（原项目名 ContextMeter）的版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。完整版本日志（含 R/A/B 分级、每版比对与发布状态）见 [Versions/README.md](Versions/README.md)；发布到 GitHub 的 notes 见 [docs/releases/](docs/releases/)。
 
+## [0.1.3] — 2026-12-05
+
+### 变更
+
+- 警告条文案改为「dsh-usage-bar（估算值）」，按钮改为「统计历史Tokens」。
+- 警告条字体放大到 13px，宽度随内容自适应并允许换行，窄窗口不被裁切。
+- 「统计历史Tokens」改为真实回填：扫描当前会话的 zstd 日志、显示真实进度与百分比，完成后警告消失、顶栏显示总量；回填中按钮隐藏，不再提供「取消」。
+- 警告只在自采缺历史、且 cost-meter 与 billion-context 都没有该会话数据时显示。
+
+### 修复
+
+- 修复上一版按钮只播放演示进度、不写入回填结果的问题。
+
+### 内部
+
+- 移除 `demoProgressAt`、演示计时器与取消逻辑；smoke 断言改为新的警告与按钮文案。
+
 ## [0.1.1] — 2026-12-05
 
 ### 变更

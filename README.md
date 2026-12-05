@@ -40,7 +40,7 @@ The bar and both numbers change colour by ratio: green up to 40%, white to 60%, 
 | Context window usage `contextTokens / contextWindow` | `billion-context` `/__bili/stats` |
 | Requests and folded blocks | The larger value of the available sources |
 
-Every source is a lower bound — `billion-context` only remembers sessions this process has seen, the `cost-meter` ledger is capped in length, and the self-sampled store only counts usage after this plugin was installed — so the merge takes the larger value and keeps a `source` field saying which ones were used. When `cost-meter` and `billion-context` are both absent, the plugin still records new usage from DSH's `assistant/message` events into `~/.dsh/storages/dsh-usage-bar/usage.json`, so the bar keeps working on its own (it starts empty and only counts new turns). If an older conversation has no self-sampled history, the conversation area shows a「仅计入新增」warning above the chat; click「统计此前」to scan that session's log and fold its history into the baseline. Only the current session is scanned.
+Every source is a lower bound — `billion-context` only remembers sessions this process has seen, the `cost-meter` ledger is capped in length, and the self-sampled store only counts usage after this plugin was installed — so the merge takes the larger value and keeps a `source` field saying which ones were used. When `cost-meter` and `billion-context` are both absent, the plugin still records new usage from DSH's `assistant/message` events into `~/.dsh/storages/dsh-usage-bar/usage.json`, so the bar keeps working on its own (it starts empty and only counts new turns). If an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar（估算值）」warning above the chat; click「统计历史Tokens」to scan that session's log and fold its history into the baseline. Only the current session is scanned.
 
 The project was originally named ContextMeter; `dsh-usage-bar` is the public name.
 
@@ -56,7 +56,7 @@ Session titles in the sidebar follow the same ratio. The last row shows the disa
 
 <img src="docs/assets/backfill.png" alt="Only-new-tokens warning with a count-previous button, and a backfill progress bar" width="100%">
 
-When an older conversation has no self-sampled history, the conversation area shows a「仅计入新增」warning with a「统计此前」button. The button scans that session's log, folds its history into the baseline, and the warning disappears. In this version the warning is always visible and there is no progress bar yet.
+When an older conversation has no self-sampled history, the conversation area shows a「dsh-usage-bar（估算值）」warning with a「统计历史Tokens」button. The button scans that session's log, folds its history into the baseline, and the warning disappears. The button now shows real scan progress and the warning disappears when the backfill completes.
 
 ## Quick start
 
@@ -128,11 +128,11 @@ The browser cannot call port 18787 directly — the stats service sends no CORS 
 
 ### Why does a brand-new conversation show `-- / 500M`?
 
-No source has a record until the first turn completes. The numbers appear after that turn. The denominator is `window` from `tint.json` (500M by default), and the empty label uses the same value. Without `cost-meter` / `billion-context`, the self-sampled store starts empty and only counts new turns; older conversations show the「仅计入新增」warning above the conversation area, with a button to backfill.
+No source has a record until the first turn completes. The numbers appear after that turn. The denominator is `window` from `tint.json` (500M by default), and the empty label uses the same value. Without `cost-meter` / `billion-context`, the self-sampled store starts empty and only counts new turns; older conversations show the「dsh-usage-bar（估算值）」warning above the conversation area, with a button to backfill.
 
 ### Why do very old conversations still show `--`?
 
-They predate every available source: the `cost-meter` ledger retention window, the current `billion-context` process, and the self-sampled store (which only starts when this plugin is installed). Use the「统计此前」button above the conversation area to scan that session's log and backfill its history; only when the log itself is missing will the bar stay at `--`.
+They predate every available source: the `cost-meter` ledger retention window, the current `billion-context` process, and the self-sampled store (which only starts when this plugin is installed). Use the「统计历史Tokens」button above the conversation area to scan that session's log and backfill its history; only when the log itself is missing will the bar stay at `--`.
 
 ### Why is there no bar in the header?
 
