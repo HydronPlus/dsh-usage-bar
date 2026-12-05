@@ -40,6 +40,6 @@ Alpha Release-v0.1.0
 
 ## 关联
 
-- commit：待提交
+- commit：`385875a`（功能提交）
 - tag：—（Alpha Release 版本不打 tag）
 - Release：—（Alpha Release 版本不发 Release）
