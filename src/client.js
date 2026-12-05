@@ -120,9 +120,9 @@ window.__ModuleLoader__.load({
 .__cm-hd-btn-cancel:hover{background:#e5635f}
 .__cm-hd-btn-warn{background:transparent;border:1px solid rgba(230,167,0,.6);color:#e6a700}
 .__cm-hd-btn-warn:hover{background:rgba(230,167,0,.15)}
-.__cm-hd-progress{height:4px;border:1px solid #e6a700;border-radius:1px;background:#fff;overflow:hidden}
+.__cm-hd-progress{height:4px;border:1px solid #e6a700;border-radius:1px;background:#1c1c1c;overflow:hidden}
 .__cm-hd-progress-track{position:relative;height:100%;overflow:hidden}
-.__cm-hd-progress-block{position:absolute;top:0;bottom:0;left:-18%;width:18%;background:#e6a700;
+.__cm-hd-progress-block{position:absolute;top:0;bottom:0;left:-18%;width:18%;background:#ffffff;
   border-radius:1px;animation:__cm-hd-slide 1.1s linear infinite}
 @keyframes __cm-hd-slide{0%{left:-18%}100%{left:100%}}
 .__cm-hd-fillbar{position:absolute;inset:0;background:#e6a700}
@@ -656,17 +656,33 @@ window.__ModuleLoader__.load({
 
       // 位置：贴着任务面板或输入框上沿；每 500ms 重测，窗口变化也重测。
       React.useEffect(() => {
-        const measure = () => setBottom(measureHandoffAnchor())
+        const measure = () => {
+          setBottom(measureHandoffAnchor())
+          const card = cardRef.current
+          const composer =
+            document.querySelector('[class*="composerBar"]') ||
+            document.querySelector('[class*="composerSeat"]')
+          if (!card || !composer) return
+          applyHandoffReserve(
+            handoffReserveHeight(card.getBoundingClientRect().top, composer.getBoundingClientRect().top),
+          )
+        }
         measure()
         const timer = window.setInterval(measure, 500)
         window.addEventListener('resize', measure)
         return () => {
           window.clearInterval(timer)
           window.removeEventListener('resize', measure)
+          clearHandoffReserve()
         }
       }, [sessionId])
 
       const phase = ui ? ui.phase : ''
+
+      // 弹窗收起后把对话让位清掉。
+      React.useEffect(() => {
+        if (!ui) clearHandoffReserve()
+      }, [ui])
 
       // 失败卡片上显示 debug.log 的绝对路径。
       React.useEffect(() => {
@@ -954,6 +970,58 @@ window.__ModuleLoader__.load({
         top = 0
       }
       return top > 0 ? Math.max(120, Math.round(top - 8)) : 160
+    }
+
+    let handoffReserveEl = null
+
+    /** 让位高度：弹窗顶边到输入区顶边的距离，再加 4px 余量。 */
+    function handoffReserveHeight(dialogTop, composerTop) {
+      const d = Number(dialogTop)
+      const c = Number(composerTop)
+      if (!Number.isFinite(d) || !Number.isFinite(c)) return 0
+      return Math.max(0, Math.round(c - d) + 4)
+    }
+
+    /**
+     * 在对话滚动体的 composerSeat 之前插一个零交互占位块：
+     * 消息滚到底时，最后一行会停在占位块上方，也就是弹窗顶边附近。
+     */
+    function ensureHandoffReserve() {
+      const scroller = document.querySelector('[data-conversation-scroll]')
+      if (!scroller) return null
+      const seat = scroller.querySelector('[class*="composerSeat"]')
+      if (!seat || !seat.parentElement) return null
+      if (handoffReserveEl && handoffReserveEl.isConnected) return handoffReserveEl
+      const el = document.createElement('div')
+      el.id = '__cm-hd-reserve'
+      el.style.cssText = 'flex:none;height:0;pointer-events:none'
+      seat.parentElement.insertBefore(el, seat)
+      handoffReserveEl = el
+      return el
+    }
+
+    function applyHandoffReserve(height) {
+      const el = ensureHandoffReserve()
+      if (!el) return 0
+      const h = Math.max(0, Math.round(Number(height) || 0))
+      const scroller = document.querySelector('[data-conversation-scroll]')
+      const atBottom = scroller
+        ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40
+        : false
+      const prev = parseFloat(el.style.height) || 0
+      el.style.height = h + 'px'
+      if (scroller && h !== prev && atBottom) {
+        window.requestAnimationFrame(() => {
+          scroller.scrollTop = scroller.scrollHeight
+        })
+      }
+      return h
+    }
+
+    function clearHandoffReserve() {
+      if (handoffReserveEl && handoffReserveEl.isConnected) {
+        handoffReserveEl.style.height = '0px'
+      }
     }
 
     /**
@@ -1887,6 +1955,7 @@ window.__ModuleLoader__.load({
       normalizePreset,
       handoffStepText,
       handoffCountdown,
+      handoffReserveHeight,
       greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,

@@ -361,6 +361,9 @@ assert.equal(helpers.handoffStepText(1, 9), '剩余步骤：8/9', '进度弹窗�
 assert.equal(helpers.handoffStepText(9, 9), '剩余步骤：0/9', '最后一步剩余为 0')
 assert.equal(helpers.handoffCountdown(3), '此窗口将在（倒数 3s）后关闭')
 assert.equal(helpers.handoffCountdown(0), '此窗口将在（倒数 0s）后关闭')
+assert.equal(helpers.handoffReserveHeight(700, 800), 104)
+assert.equal(helpers.handoffReserveHeight(800, 800), 4)
+assert.equal(helpers.handoffReserveHeight(Number.NaN, 800), 0)
 console.log('client ok: helpers clamp/zone/green/banner/progress/bootstrap/backfill')
 
 // 自采用量存储：纯累加、非法值忽略、落盘后可重新加载
