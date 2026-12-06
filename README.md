@@ -174,9 +174,9 @@ Prompt to the new conversation:
 
 ## How it works
 
-<img src="docs/assets/how-it-works.png" alt="How the browser, host and data sources connect" width="100%">
+<img src="docs/assets/how-it-works.svg" alt="How the browser, host and data sources connect" width="100%">
 
-<sub>Illustration only; the actual UI may differ.</sub>
+<sub>Illustration only; the actual UI may differ. Interactive version: [how-it-works.html](docs/assets/how-it-works.html) (download and open in a browser).</sub>
 
 
 The browser cannot call port 18787 directly — the stats service sends no CORS headers — and cannot read `~/.dsh`, so the host half proxies all three sources. The third one is written by the plugin itself from `assistant/message` events.

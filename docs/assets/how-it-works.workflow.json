@@ -1,0 +1,317 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "dsh-usage-bar：数据流",
+    "output": "docs/assets/how-it-works.html",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "src",
+      "label": "数据源"
+    },
+    {
+      "id": "host",
+      "label": "Host 半边 · src/index.js"
+    },
+    {
+      "id": "client",
+      "label": "Client · src/client.js"
+    },
+    {
+      "id": "ui",
+      "label": "界面"
+    },
+    {
+      "id": "guard",
+      "label": "守卫",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "collect",
+      "label": "采集",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "merge",
+      "label": "合并 + 缓存",
+      "fromCol": 2,
+      "toCol": 3
+    },
+    {
+      "id": "render",
+      "label": "渲染",
+      "fromCol": 4,
+      "toCol": 5
+    }
+  ],
+  "groups": [
+    {
+      "id": "sources",
+      "label": "三路数据源",
+      "lane": "src",
+      "fromCol": 0,
+      "toCol": 0
+    },
+    {
+      "id": "hostwork",
+      "label": "合并 + 缓存",
+      "lane": "host",
+      "fromCol": 1,
+      "toCol": 2
+    },
+    {
+      "id": "guards",
+      "label": "兜底",
+      "lane": "guard",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "security"
+    }
+  ],
+  "mainPath": [
+    "cost-ledger",
+    "host-api",
+    "merge",
+    "session-cache",
+    "client",
+    "header"
+  ],
+  "nodes": [
+    {
+      "id": "bctx",
+      "lane": "src",
+      "col": 0,
+      "type": "cloud",
+      "label": "billion-context",
+      "sublabel": "/v1/usage?session",
+      "tag": "补充",
+      "width": 140
+    },
+    {
+      "id": "cost-ledger",
+      "lane": "src",
+      "col": 1,
+      "type": "database",
+      "label": "cost-meter 账本",
+      "sublabel": "累计计费输入",
+      "tag": "主来源",
+      "width": 140
+    },
+    {
+      "id": "self-attr",
+      "lane": "src",
+      "col": 2,
+      "type": "database",
+      "label": "自采用量",
+      "sublabel": "兜底计数",
+      "tag": "最后兜底",
+      "width": 140
+    },
+    {
+      "id": "host-api",
+      "lane": "host",
+      "col": 2,
+      "type": "backend",
+      "label": "Host API",
+      "sublabel": "读取 + 归一化",
+      "tag": "src/index.js",
+      "width": 140
+    },
+    {
+      "id": "merge",
+      "lane": "host",
+      "col": 3,
+      "type": "backend",
+      "label": "合并",
+      "sublabel": "主来源 + 补充",
+      "tag": "一个总数",
+      "width": 140
+    },
+    {
+      "id": "session-cache",
+      "lane": "host",
+      "col": 4,
+      "type": "database",
+      "label": "会话缓存",
+      "sublabel": "上次值 + TTL",
+      "tag": "保留上次值",
+      "width": 140
+    },
+    {
+      "id": "client",
+      "lane": "client",
+      "col": 4,
+      "type": "frontend",
+      "label": "Client",
+      "sublabel": "拉取 + 渲染状态",
+      "tag": "src/client.js",
+      "width": 140
+    },
+    {
+      "id": "empty",
+      "lane": "client",
+      "col": 3,
+      "type": "security",
+      "label": "空态",
+      "sublabel": "-- / 500M",
+      "tag": "新对话",
+      "width": 140
+    },
+    {
+      "id": "header",
+      "lane": "ui",
+      "col": 5,
+      "type": "frontend",
+      "label": "Header bar",
+      "sublabel": "进度 + 百分比",
+      "tag": "阈值着色",
+      "width": 140
+    },
+    {
+      "id": "sidebar",
+      "lane": "ui",
+      "col": 3,
+      "type": "frontend",
+      "label": "侧边栏着色",
+      "sublabel": "会话行颜色",
+      "tag": "累计计费输入",
+      "width": 140
+    },
+    {
+      "id": "source-down",
+      "lane": "guard",
+      "col": 4,
+      "type": "security",
+      "label": "数据源断连",
+      "sublabel": "保留上次值",
+      "tag": "绝不假装 0",
+      "width": 140
+    },
+    {
+      "id": "disabled",
+      "lane": "guard",
+      "col": 5,
+      "type": "security",
+      "label": "标记停用",
+      "sublabel": "忽略预算",
+      "tag": "不打断",
+      "width": 140
+    }
+  ],
+  "edges": [
+    {
+      "id": "cost-host",
+      "from": "cost-ledger",
+      "to": "host-api",
+      "label": "累计计费输入",
+      "variant": "emphasis"
+    },
+    {
+      "id": "bctx-host",
+      "from": "bctx",
+      "to": "host-api",
+      "label": "补充",
+      "variant": "dashed"
+    },
+    {
+      "id": "self-host",
+      "from": "self-attr",
+      "to": "host-api",
+      "label": "兜底",
+      "variant": "dashed"
+    },
+    {
+      "id": "host-merge",
+      "from": "host-api",
+      "to": "merge",
+      "variant": "default"
+    },
+    {
+      "id": "merge-cache",
+      "from": "merge",
+      "to": "session-cache",
+      "variant": "default"
+    },
+    {
+      "id": "cache-client",
+      "from": "session-cache",
+      "to": "client",
+      "label": "最新值",
+      "variant": "emphasis"
+    },
+    {
+      "id": "client-header",
+      "from": "client",
+      "to": "header",
+      "label": "进度比例",
+      "variant": "emphasis"
+    },
+    {
+      "id": "client-sidebar",
+      "from": "client",
+      "to": "sidebar",
+      "variant": "emphasis",
+      "label": "着色判定"
+    },
+    {
+      "id": "client-empty",
+      "from": "client",
+      "to": "empty",
+      "variant": "dashed",
+      "role": "branch",
+      "label": "无数据"
+    },
+    {
+      "id": "client-down",
+      "from": "client",
+      "to": "source-down",
+      "variant": "security",
+      "role": "error",
+      "label": "断开/超时"
+    },
+    {
+      "id": "client-disabled",
+      "from": "client",
+      "to": "disabled",
+      "variant": "security",
+      "role": "error",
+      "label": "停用标记"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "数据源",
+      "items": [
+        "cost-meter 账本是累计计费输入的主来源",
+        "billion-context 只对单次会话做补充",
+        "自采用量是最后的兜底来源"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Host 约定",
+      "items": [
+        "host 把三路数据合并成一个数",
+        "合并后的总数按会话缓存",
+        "数据源缺失绝不当作 0"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "失败兜底",
+      "items": [
+        "没有读数前空态显示 -- / 500M",
+        "数据源出错时保留上次值",
+        "停用的会话直接忽略预算"
+      ]
+    }
+  ]
+}

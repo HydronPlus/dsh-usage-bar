@@ -243,9 +243,9 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 ## 工作原理
 
-<img src="../assets/how-it-works.png" alt="浏览器、宿主与数据源的连接方式" width="100%">
+<img src="../assets/how-it-works.svg" alt="浏览器、宿主与数据源的连接方式" width="100%">
 
-<sub>示意图，效果图，请以实际为准。</sub>
+<sub>示意图，效果图，请以实际为准。交互版：[how-it-works.html](../assets/how-it-works.html)（下载后用浏览器打开）。</sub>
 
 浏览器直连 18787 会被 CORS 拦截（统计服务不带 ACAO 头），读 `~/.dsh` 也没有权限，所以必须由 host 中转。第三个来源由插件自己从 `assistant/message` 事件写入。
 
