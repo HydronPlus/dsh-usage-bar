@@ -2311,6 +2311,8 @@ window.__ModuleLoader__.load({
       const { form, update } = props
       const barRef = React.useRef(null)
       const [drag, setDrag] = React.useState(null)
+      const [drafts, setDrafts] = React.useState({})
+      React.useEffect(() => { setDrafts({}) }, [form.green, form.warn, form.danger])
       const total = Number(form.window) > 0 ? Number(form.window) : DEFAULT_WINDOW
       const pctOf = (key) => clampRange(form[key], 0, 100)
       const green = pctOf('green')
@@ -2362,11 +2364,18 @@ window.__ModuleLoader__.load({
               min: 0,
               max: Math.round(total / 1000000),
               step: 1,
-              value: Math.round((tokenValue(key) / 1000000) * 10) / 10,
+              value: drafts[key + ':tok'] !== undefined ? drafts[key + ':tok'] : Math.round((tokenValue(key) / 1000000) * 10) / 10,
               'aria-label': label + ' token 数',
-              onChange: (event) => {
-                const v = Number(event.target.value)
+              onChange: (event) => setDrafts((prev) => ({ ...prev, [key + ':tok']: event.target.value })),
+              onBlur: () => {
+                const raw = drafts[key + ':tok']
+                if (raw === undefined) return
+                const v = Number(raw)
                 if (Number.isFinite(v)) update(key, Math.round(clampRange(((v * 1000000) / total) * 100, min, max)))
+                setDrafts((prev) => { const next = { ...prev }; delete next[key + ':tok']; return next })
+              },
+              onKeyDown: (event) => {
+                if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
               },
             }),
             h('span', { className: '__cm-thumb-unit' }, 'M'),
@@ -2380,11 +2389,18 @@ window.__ModuleLoader__.load({
               min: 0,
               max: 100,
               step: 1,
-              value: Math.round(pctOf(key)),
+              value: drafts[key + ':pct'] !== undefined ? drafts[key + ':pct'] : Math.round(pctOf(key)),
               'aria-label': label + ' 百分比',
-              onChange: (event) => {
-                const v = Number(event.target.value)
+              onChange: (event) => setDrafts((prev) => ({ ...prev, [key + ':pct']: event.target.value })),
+              onBlur: () => {
+                const raw = drafts[key + ':pct']
+                if (raw === undefined) return
+                const v = Number(raw)
                 if (Number.isFinite(v)) update(key, Math.round(clampRange(v, min, max)))
+                setDrafts((prev) => { const next = { ...prev }; delete next[key + ':pct']; return next })
+              },
+              onKeyDown: (event) => {
+                if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
               },
             }),
             h('span', { className: '__cm-thumb-unit' }, '%'),
