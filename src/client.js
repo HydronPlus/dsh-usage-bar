@@ -196,9 +196,6 @@ window.__ModuleLoader__.load({
 .__cm-action-btn.is-reset{background:rgba(229,83,75,.16);border-color:rgba(229,83,75,.4);color:#e5534b}
 .__cm-skeleton{height:28px;border-radius:4px;background:linear-gradient(90deg,#1c1c1c 25%,#262626 37%,#1c1c1c 63%);background-size:400% 100%;animation:__cm-skeleton 1.2s ease infinite}
 @keyframes __cm-skeleton{0%{background-position:100% 50%}100%{background-position:0 50%}}
-.__cm-color{display:flex;align-items:center;gap:6px}
-.__cm-color input[type=color]{width:28px;height:22px;padding:0;border:1px solid var(--dsw-alias-border-l4,#3a3a3a);border-radius:4px;background:transparent}
-.__cm-color-hex{font-size:11px;color:var(--dsw-alias-label-tertiary,#9a9a9a)}
 .__cm-prompt-row{margin-top:8px}
 .__cm-prompt-label{font-size:11px;color:var(--dsw-alias-label-tertiary,#9a9a9a);margin-bottom:4px}
 .__cm-handoff-seg.is-archive [aria-checked="true"]{background:rgba(229,83,75,.20);border-color:rgba(229,83,75,.6);color:#f08a84}
@@ -2789,19 +2786,6 @@ window.__ModuleLoader__.load({
           label,
         )
 
-      const colorInput = (key) =>
-        h(
-          'div',
-          { className: '__cm-color' },
-          h('input', {
-            type: 'color',
-            value: form[key] || '#e6a700',
-            'aria-label': key,
-            onChange: (event) => update(key, event.target.value),
-          }),
-          h('span', { className: '__cm-color-hex' }, form[key] || ''),
-        )
-
       const normalizePrompts = (payload) => {
         const clean = { ...payload }
         if (clean.handoffOldPrompt === HANDOFF_OLD_BODY_DEFAULT) clean.handoffOldPrompt = ''
@@ -2975,8 +2959,6 @@ window.__ModuleLoader__.load({
         ),
         row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar', '侧栏标题着色')),
         row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable', '标记停用按钮')),
-        row('预警颜色', '黄区文字与侧栏标题的颜色', colorInput('warnColor')),
-        row('危险颜色', '红区文字与侧栏标题的颜色', colorInput('dangerColor')),
         h('div', { className: '__cm-settings-group' }, '交接'),
         row('交接指令', '关闭后 /handoff 与交接文件命令不可用', toggle('handoffEnabled', '交接指令')),
         h(
@@ -3133,7 +3115,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         try {
-          console.info('[dsh-usage-bar] client bundle 0.5.11 loaded')
+          console.info('[dsh-usage-bar] client bundle 1.0.0 loaded')
         } catch {}
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
