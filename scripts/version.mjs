@@ -160,16 +160,16 @@ function commandCheck() {
   const index = existsSync(join(VERSIONS_DIR, 'README.md'))
     ? readFileSync(join(VERSIONS_DIR, 'README.md'), 'utf8')
     : '';
-  const alphaRange = index.match(/A-v(\d+\.\d+\.\d+)\s*[~～-]\s*A-v(\d+\.\d+\.\d+)/);
+  // 索引里可能有多段 A 折叠范围（如 0.1.x 与 0.2.x~0.3.x），逐段展开后合并覆盖集合
+  const alphaRanges = [...index.matchAll(/A-v(\d+\.\d+\.\d+)\s*[~～-]\s*A-v(\d+\.\d+\.\d+)/g)];
   const covered = new Set();
-  if (alphaRange) {
+  for (const alphaRange of alphaRanges) {
     const start = parseVersion(alphaRange[1]);
     const end = parseVersion(alphaRange[2]);
+    if (!start || !end) continue;
     for (const entry of entries) {
       if (
         entry.kind === 'A' &&
-        start &&
-        end &&
         compareVersion(entry.parts, start) >= 0 &&
         compareVersion(entry.parts, end) <= 0
       ) {

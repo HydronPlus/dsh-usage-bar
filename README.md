@@ -114,11 +114,54 @@ Hovering a session reveals a ∅ button left of the `…` menu. Clicking it dims
 
 ### Handoff commands
 
-Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, opens a new conversation and pre-fills its draft; `/handoff-file` only writes the file.
+Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, opens a new conversation and sends it the reading list; `/handoff-file` only writes the file.
 
 <img src="docs/assets/handoff.png" alt="Slash command menu with handoff and handoff-file highlighted" width="100%">
 
 <sub>Illustration only; the actual UI may differ.</sub>
+
+<details>
+<summary>Prompts sent to the old and new conversations</summary>
+
+The plugin sends these prompts verbatim (Chinese); angle-bracketed values are filled in at runtime.
+
+Prompt to the old conversation:
+
+```text
+请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：
+<交接文件路径>
+
+要求：
+1. 正文用中文，Markdown 格式；第一行写成「# 工作交接：<本次对话的标题>」。
+2. 至少包含：当前任务与目标、已完成的工作、修改过的文件（写完整绝对路径）、关键决策与原因、未完成事项与下一步、需要注意的约定或风险。
+3. 额外注明：下一个对话应继承的工作模式（标准 / PTC 计划 / 创造等；没有特别指定就写「与当前对话一致」）、项目的工作目录（绝对路径）、GitHub 与 npm 上的发布状态、当前版本号。
+4. 额外注明：执行 handoff 时的权限：<权限预设>（值只写预设名本身，不要加粗、引号或句号）。
+5. 额外注明：工作模式：<模式名>（值只写模式名本身，不要加粗、引号或句号）。
+6. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。
+7. 如果目标目录还不存在，请先创建。
+8. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：<完整路径>
+```
+
+Prompt to the new conversation:
+
+```text
+这是一个从上一个对话接续的新对话。请先读取下面这些文件，了解当前状态，再开始工作：
+1. ~/.dsh/AGENTS.md
+2. <工作目录>/AGENTS.md（若存在）
+3. <工作目录>/README.md（若存在）
+4. <工作目录>/MEMORY/MEMORY.md（若存在）
+
+交接文件（上一个对话的工作总结）：
+<交接文件路径>
+
+你的会话标题将由系统命名为「<标题>」。
+继承的工作模式：<模式名>（没有特别说明就与上一个对话保持一致）。
+本轮（第一轮）只读，不要删除任何文件。等你确认交接内容无误、了解项目与交接状态后，最早在第二轮对话再删除交接文件；判断不删除更合适就保留并说明原因。
+
+读完后用两三句话概括你理解的当前状态和下一步，然后等我的指令。
+```
+
+</details>
 
 ## Documentation
 
