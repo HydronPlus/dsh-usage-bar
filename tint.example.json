@@ -8,5 +8,7 @@
   "showTokens": "both",
   "pollMs": 4000,
   "tintSidebar": true,
-  "showDisable": true
+  "showDisable": true,
+  "green": 40,
+  "barLength": 180
 }

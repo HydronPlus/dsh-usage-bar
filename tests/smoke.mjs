@@ -199,11 +199,15 @@ assert.equal(fixed.danger, 80)
 assert.equal(fixed.pollMs, 4000, '非法轮询回退默认')
 assert.equal(fixed.showTokens, 'both', '非法显示模式回退默认')
 assert.equal(fixed.showBar, true)
+assert.equal(fixed.green, 40, 'green 默认 40')
+assert.equal(fixed.barLength, 180, 'barLength 默认 180')
 
 const safe = normalizeTintConfig({
   window: 600000000,
   warn: 50,
   danger: 85,
+  green: 30,
+  barLength: 240,
   showBar: false,
   showTokens: 'percent',
   tintSidebar: false,
@@ -212,29 +216,32 @@ const safe = normalizeTintConfig({
 assert.equal(safe.window, 600000000)
 assert.equal(safe.warn, 50)
 assert.equal(safe.danger, 85)
+assert.equal(safe.green, 30)
+assert.equal(safe.barLength, 240)
 assert.equal(safe.showBar, false)
 assert.equal(safe.showTokens, 'percent')
 assert.equal(safe.tintSidebar, false)
 assert.equal(safe.showDisable, false)
 
 const base = normalizeTintConfig({})
-assert.equal(
-  validatePatch(
-    {
-      showBar: false,
-      showTokens: 'tokens',
-      pollMs: 6000,
-      window: 1200000000,
-      warn: 50,
-      danger: 90,
-      tintSidebar: false,
-      showDisable: false,
-    },
-    base,
-  ).ok,
-  true,
-  '完整合法补丁应通过',
-)
+const validPatch = {
+  showBar: false,
+  showTokens: 'tokens',
+  pollMs: 6000,
+  window: 800000000,
+  warn: 50,
+  danger: 90,
+  green: 45,
+  barLength: 260,
+  tintSidebar: false,
+  showDisable: false,
+}
+assert.equal(validatePatch(validPatch, base).ok, true, '完整合法补丁应通过')
+assert.equal(validatePatch({ ...validPatch, green: 65 }, base).ok, false, 'green 超过上限拒绝')
+assert.equal(validatePatch({ ...validPatch, green: 58 }, base).ok, false, 'green 离 warn 太近拒绝')
+assert.equal(validatePatch({ ...validPatch, barLength: 100 }, base).ok, false, 'barLength 过小拒绝')
+assert.equal(validatePatch({ ...validPatch, barLength: 401 }, base).ok, false, 'barLength 过大拒绝')
+assert.equal(validatePatch({ ...validPatch, window: 1000000001 }, base).ok, false, 'window 超过 1000M 拒绝')
 assert.equal(validatePatch({}, base).ok, false, '缺字段的补丁应拒绝')
 assert.equal(validatePatch(null, base).ok, false, '非对象补丁应拒绝')
 assert.equal(

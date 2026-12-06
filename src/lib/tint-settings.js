@@ -5,7 +5,7 @@
  * 逻辑，避免两边各写一套，出现「测试说合法、宿主说非法」的分叉。
  *
  * 配置分两类：
- * - 外观与行为开关（本文件负责）：进度条、token 显示、轮询、进度条窗口、阈值、
+ * - 外观与行为开关（本文件负责）：进度条、token 显示、轮询、进度条窗口、进度条长度、绿区终点与阈值、
  *   侧栏着色、标记停用按钮；这些都可以在插件详情页的「配置」卡里改。
  * - 颜色（warnColor / dangerColor）：沿用 tint.json 手改的方式，配置卡不编辑，
  *   这里只做兜底校验。
@@ -13,11 +13,20 @@
 
 /** 进度条窗口的可选值（token 数）。 */
 export const TINT_WINDOW_MIN = 50 * 1000 * 1000
-const TINT_WINDOW_MAX = 2000 * 1000 * 1000
+export const TINT_WINDOW_MAX = 1000 * 1000 * 1000
 
-/** 阈值的合法区间（百分比）。 */
+/** 阈值与绿区终点的合法区间（百分比）。 */
 export const TINT_WARN_MIN = 10
-const TINT_WARN_MAX = 95
+export const TINT_WARN_MAX = 95
+
+/** 绿区终点必须比 warn 小至少 5 个百分点。 */
+export const TINT_GREEN_MIN = 10
+export const TINT_GREEN_MAX = 60
+export const TINT_GREEN_GAP = 5
+
+/** 进度条长度的合法区间（像素）。 */
+export const TINT_BAR_MIN = 120
+export const TINT_BAR_MAX = 400
 
 /** 轮询间隔的候选值（毫秒），与配置卡下拉项一一对应。 */
 export const POLL_MS_VALUES = Object.freeze([2000, 4000, 6000, 10000])
@@ -26,7 +35,9 @@ export const POLL_MS_VALUES = Object.freeze([2000, 4000, 6000, 10000])
 export const TINT_DEFAULT = Object.freeze({
   warn: 60,
   danger: 80,
+  green: 40,
   window: 500 * 1000 * 1000,
+  barLength: 180,
   warnColor: '#e6a700',
   dangerColor: '#e5534b',
   showBar: true,
@@ -53,7 +64,8 @@ function isColor(value) {
  *
  * - warn/danger 必须同时满足「整数、warn ≥ 10、warn ≤ 95、danger > warn、
  *   danger ≤ 100」，否则一起回退默认（和旧 readTintConfig 的规则一致）。
- * - window 必须落在 50M–2000M 的整数。
+ * - window 必须落在 50M–1000M 的整数；barLength 必须落在 120–400 像素。
+ * - green 必须落在 10–60%，且比 warn 小至少 5 个百分点。
  * - 颜色必须是 #rrggbb。
  * - 四个开关必须是布尔；pollMs 必须是候选值之一；任何一项不合法单独回退，
  *   不影响其它字段。
@@ -76,9 +88,21 @@ export function normalizeTintConfig(raw) {
     danger > warn &&
     danger <= 100
 
+  const effectiveWarn = thresholdsOk ? warn : TINT_DEFAULT.warn
+  const greenOk =
+    isInt(input.green) &&
+    input.green >= TINT_GREEN_MIN &&
+    input.green <= TINT_GREEN_MAX &&
+    input.green <= effectiveWarn - TINT_GREEN_GAP
+
   return {
     warn: thresholdsOk ? warn : TINT_DEFAULT.warn,
     danger: thresholdsOk ? danger : TINT_DEFAULT.danger,
+    green: greenOk ? input.green : TINT_DEFAULT.green,
+    barLength:
+      isInt(input.barLength) && input.barLength >= TINT_BAR_MIN && input.barLength <= TINT_BAR_MAX
+        ? input.barLength
+        : TINT_DEFAULT.barLength,
     window:
       isInt(input.window) && input.window >= TINT_WINDOW_MIN && input.window <= TINT_WINDOW_MAX
         ? input.window
@@ -108,13 +132,15 @@ export function toPatch(config) {
     window: normalized.window,
     warn: normalized.warn,
     danger: normalized.danger,
+    green: normalized.green,
+    barLength: normalized.barLength,
     tintSidebar: normalized.tintSidebar,
     showDisable: normalized.showDisable,
   }
 }
 
 /**
- * 校验配置卡提交的补丁（只允许 8 个可编辑字段），返回合并后的完整配置。
+ * 校验配置卡提交的补丁（只允许 10 个可编辑字段），返回合并后的完整配置。
  *
  * 不做静默回退：配置卡是人在改，非法值应该报错让人看见，而不是悄悄改回默认。
  * 返回 { ok: true, config } 或 { ok: false, error }。
@@ -141,13 +167,24 @@ export function validatePatch(raw, base) {
     input.window < TINT_WINDOW_MIN ||
     input.window > TINT_WINDOW_MAX
   ) {
-    return { ok: false, error: 'window 必须是 50M–2000M 之间的整数 token 数' }
+    return { ok: false, error: 'window 必须是 50M–1000M 之间的整数 token 数' }
   }
   if (!isInt(input.warn) || input.warn < TINT_WARN_MIN || input.warn > TINT_WARN_MAX) {
     return { ok: false, error: 'warn 必须是 10–95 之间的整数' }
   }
+  if (
+    !isInt(input.green) ||
+    input.green < TINT_GREEN_MIN ||
+    input.green > TINT_GREEN_MAX ||
+    input.green > input.warn - TINT_GREEN_GAP
+  ) {
+    return { ok: false, error: 'green 必须是 10–60 之间、且比 warn 小至少 5 的整数' }
+  }
   if (!isInt(input.danger) || input.danger <= input.warn || input.danger > 100) {
     return { ok: false, error: 'danger 必须是大于 warn、且不超过 100 的整数' }
+  }
+  if (!isInt(input.barLength) || input.barLength < TINT_BAR_MIN || input.barLength > TINT_BAR_MAX) {
+    return { ok: false, error: 'barLength 必须是 120–400 之间的整数像素值' }
   }
   if (typeof input.tintSidebar !== 'boolean') {
     return { ok: false, error: 'tintSidebar 必须是布尔值' }
@@ -166,6 +203,8 @@ export function validatePatch(raw, base) {
       window: input.window,
       warn: input.warn,
       danger: input.danger,
+      green: input.green,
+      barLength: input.barLength,
       tintSidebar: input.tintSidebar,
       showDisable: input.showDisable,
     },

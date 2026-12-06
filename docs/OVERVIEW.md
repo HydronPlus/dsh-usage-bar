@@ -17,7 +17,7 @@
 2. billion-context 的 `/__bili/stats`，可选，装了才用；
 3. 插件自采文件 `~/.dsh/storages/dsh-usage-bar/usage.json`，兜底，只统计启用后的新回合。
 
-阈值、窗口与显示开关可在插件详情页底部的「配置」卡里改（顶部进度条、token / 百分比、轮询间隔、`warn` / `danger`、侧栏着色、标记停用按钮），改动即时写进 `tint.json`、5 秒内生效；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。
+阈值、窗口与显示开关可在插件详情页底部的「配置」卡里改（顶部进度条、token / 百分比、轮询间隔、进度条长度、`window` 上限 1000M、绿 / 黄 / 红三个阈值——滑块或彩色预览图上可拖拽的三角点，M token 与百分比联动、侧栏着色、标记停用按钮），改动即时写进 `tint.json`、5 秒内生效；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。
 
 ## 使用
 

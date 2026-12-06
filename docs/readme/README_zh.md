@@ -31,7 +31,7 @@
 
 <sub>实际截图，进度条位于「费用明细」右侧。</sub>
 
-进度条本体颜色按比例变化：0–40% 绿、40–60% 白、从 `warn` 阈值起黄、从 `danger` 阈值起红（默认 60% / 80%），两个数字同色。轨道上的黄、红斜纹警示区也跟随 `warn` / `danger` 阈值移动；达到 `tint.json` 里配置的 `window`（默认 500M）后进度条按 100% 填满并保持红色。绿色档（0–40%）里尚未被填充条覆盖的部分显示绿色斜纹，填充条本身保持实心。
+进度条本体颜色按比例变化：0–`green` 绿（默认 40%）、`green` 到 `warn` 白、从 `warn` 阈值起黄、从 `danger` 阈值起红（默认 60% / 80%），两个数字同色。轨道上的黄、红斜纹警示区也跟随 `warn` / `danger` 阈值移动；达到 `tint.json` 里配置的 `window`（默认 500M）后进度条按 100% 填满并保持红色。绿色档里尚未被填充条覆盖的部分显示绿色斜纹，填充条本身保持实心。
 
 它统计的是**累计计费输入**——这个会话到目前一共发送过多少输入 token，含每轮重发的系统提示、工具 schema、全部历史，**不是**上下文窗口占用率。
 
@@ -59,7 +59,7 @@
 
 <sub>示意图，效果图，请以实际为准。</sub>
 
-顶栏进度条随累计计费输入比例变色：低于 40% 绿、40–60% 白、从 `warn` 起黄、从 `danger` 起红。轨道上的斜纹警示区跟随阈值移动，绿色档（0–40%）未覆盖部分显示绿色斜纹。
+顶栏进度条随累计计费输入比例变色：低于 `green`（默认 40%）绿、`green` 到 `warn` 白、从 `warn` 起黄、从 `danger` 起红。轨道上的斜纹警示区跟随阈值移动，绿色档（0–40%）未覆盖部分显示绿色斜纹。
 
 <img src="../assets/sidebar.png" alt="侧栏会话行：未停用与已停用两种状态，右侧为 ∅ 停用按钮" width="100%">
 
@@ -159,7 +159,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 累计输入 = 这个会话历次请求的输入 token 总和。数据来源：cost-meter 账本 `~/.dsh/storages/cost-meter/ledger.json`（把每天 `sessions[].input + cacheRead` 累加）覆盖全部历史会话，billion-context `/__bili/stats` 的 `inputTokens` 作补充，插件自采文件 `~/.dsh/storages/dsh-usage-bar/usage.json` 作最后兜底，三者取较大值。整份统计每 6 秒刷新一次，每行颜色每 2.5 秒对齐一次。
 
-阈值、窗口与显示开关可以在插件详情页底部的「配置」卡里改：顶部进度条开关、显示 token / 仅百分比、轮询间隔、`window`、`warn` / `danger`、侧栏着色、标记停用按钮。改动会立即写进 `tint.json`，5 秒内生效，不用重启 DSH；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。`window` 同时决定顶部进度条的百分比与预警点。
+阈值、窗口与显示开关可以在插件详情页底部的「配置」卡里改：顶部进度条开关、显示 token / 仅百分比、轮询间隔、进度条长度（120–400px）、`window`（上限 1000M，步进 25M）、绿 / 黄 / 红三个阈值（滑块，或彩色预览图上可拖拽的三角点，M token 与百分比输入框联动）、侧栏着色、标记停用按钮。改动会立即写进 `tint.json`，5 秒内生效，不用重启 DSH；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。`window` 同时决定顶部进度条的百分比与预警点。
 
 实现说明：侧栏没有可替换「标题」的槽位，所以插件在 `sidebar.session.row.leading` 挂了一个 `display:none` 的探针，沿 DOM 向上找到 class 含 `sessionRow` 的行容器，给行内所有叶子文本设内联 `color`（跳过相对时间）。**这是 DOM 层改动，宿主改版可能失效。** 如果颜色没出现，先看项目根的 `debug.log`。
 

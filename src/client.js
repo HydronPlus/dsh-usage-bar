@@ -153,6 +153,23 @@ window.__ModuleLoader__.load({
 .__cm-settings-status{font-size:11px;color:#9a9a9a}
 .__cm-settings-status.is-ok{color:#2ea043}
 .__cm-settings-status.is-bad{color:#d9534f}
+.__cm-range{display:flex;align-items:center;gap:8px;min-width:220px}
+.__cm-range input[type=range]{flex:1;min-width:96px;accent-color:#3fb950}
+.__cm-range input[type=number]{width:64px}
+.__cm-range-unit{font-size:11px;color:#9a9a9a;white-space:nowrap}
+.__cm-setting-block{align-items:flex-start}
+.__cm-setting-block .__cm-setting-ctl{flex:1;min-width:0}
+.__cm-preview{position:relative;width:100%;min-width:240px;height:152px;margin:2px 0 4px}
+.__cm-preview-track{display:flex;position:absolute;left:0;right:0;top:70px;height:14px;border-radius:3px;overflow:hidden}
+.__cm-preview-seg{height:100%}
+.__cm-thumb{position:absolute;top:84px;transform:translateX(-50%);display:flex;flex-direction:column-reverse;align-items:center;gap:1px;width:64px}
+.__cm-thumb.is-up{top:0;height:70px;flex-direction:column;justify-content:flex-end}
+.__cm-thumb-tri{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:10px solid #fff;cursor:grab;flex:none}
+.__cm-thumb.is-up .__cm-thumb-tri{border-top:0;border-bottom:10px solid #fff}
+.__cm-thumb-label{font-size:10px;color:#9a9a9a;white-space:nowrap}
+.__cm-thumb-box{display:flex;align-items:center;gap:2px}
+.__cm-thumb-input{width:52px;font-size:11px;padding:1px 2px;text-align:center;background:#1e1e1e;color:#e8e8e8;border:1px solid #3a3a3a;border-radius:4px}
+.__cm-thumb-unit{font-size:10px;color:#9a9a9a}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
 `
 
@@ -869,9 +886,11 @@ window.__ModuleLoader__.load({
       const danger = Number(tintConfig.danger)
       const d = Number.isFinite(danger) ? danger : 80
       const w = Number.isFinite(warn) ? warn : 60
+      const green = Number(tintConfig.green)
+      const g = Number.isFinite(green) ? green : 40
       if (pct >= d) return tintConfig.dangerColor
       if (pct >= w) return tintConfig.warnColor
-      if (pct >= 40) return '#ffffff'
+      if (pct >= g) return '#ffffff'
       return '#3fb950'
     }
 
@@ -903,9 +922,8 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // 绿色档（0–GREEN_ZONE_END）的未覆盖段显示绿色斜纹，和黄色/红色警示区一致。
-    // 颜色与 bodyColor 的 <40% 绿保持一致，不单独进 tint.json。
-    const GREEN_ZONE_END = 40
+    // 绿色档（0–green）的未覆盖段显示绿色斜纹，和黄色/红色警示区一致。
+    // 颜色与 bodyColor 的绿保持一致，不单独进 tint.json。
     const GREEN_COLOR = '#3fb950'
 
     const SOURCE_LABEL = {
@@ -1485,7 +1503,10 @@ window.__ModuleLoader__.load({
             'span',
             { className: '__cm-pill __cm-idle', title: tip },
             h('span', { className: '__cm-label' }, '累计计费输入 Tokens'),
-            h('span', { className: '__cm-track' }),
+            h('span', {
+              className: '__cm-track',
+              style: { width: (tintConfig.barLength || 180) + 'px' },
+            }),
             tintConfig.showTokens === 'both' || tintConfig.showTokens === 'tokens'
               ? h(
                   'span',
@@ -1500,6 +1521,7 @@ window.__ModuleLoader__.load({
       const limit = tintConfig.window > 0 ? tintConfig.window : DEFAULT_WINDOW
       const warnPct = clampPct(tintConfig.warn, 60)
       const dangerPct = clampPct(tintConfig.danger, 80)
+      const greenPct = clampPct(tintConfig.green, 40)
       const warnTokens = (limit * warnPct) / 100
       const dangerTokens = (limit * dangerPct) / 100
       const input = Number(data.inputTokens) || 0
@@ -1526,7 +1548,7 @@ window.__ModuleLoader__.load({
           : input >= warnTokens
             ? '已达 ' + format(warnTokens) + ' 预警点：每轮在回复开头报用量，每再涨 50M 报一次。'
             : '',
-        '数据源：' + (sources || '未知') + '（每 ' + POLL_MS / 1000 + ' 秒刷新）',
+        '数据源：' + (sources || '未知') + '（每 ' + (tintConfig.pollMs || POLL_MS) / 1000 + ' 秒刷新）',
       ]
         .filter(Boolean)
         .join('\n')
@@ -1540,12 +1562,12 @@ window.__ModuleLoader__.load({
           h('span', { className: '__cm-label' }, '累计计费输入 Tokens'),
           h(
             'span',
-            { className: '__cm-track' },
+            { className: '__cm-track', style: { width: (tintConfig.barLength || 180) + 'px' } },
             h(
               'span',
               {
                 className: '__cm-zone __cm-zone-green',
-                style: zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
+                style: zoneStyle(0, greenPct, GREEN_COLOR),
               },
             ),
             h(
@@ -1723,7 +1745,9 @@ window.__ModuleLoader__.load({
     const tintConfig = {
       warn: 60,
       danger: 80,
+      green: 40,
       window: DEFAULT_WINDOW,
+      barLength: 180,
       warnColor: '#e6a700',
       dangerColor: '#e5534b',
       showBar: true,
@@ -2152,7 +2176,7 @@ window.__ModuleLoader__.load({
       handoffCountdown,
       handoffReserveHeight,
       handoffDialogTop,
-      greenZone: () => zoneStyle(0, GREEN_ZONE_END, GREEN_COLOR),
+      greenZone: () => zoneStyle(0, Number(tintConfig.green) || 40, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,
       progressText,
@@ -2198,13 +2222,187 @@ window.__ModuleLoader__.load({
         showDisable: pick(body && body.showDisable, true),
         window: Number(body && body.window) > 0 ? Number(body.window) : DEFAULT_WINDOW,
         warn: clampPct(body && body.warn, 60),
+        green: clampPct(body && body.green, 40),
         danger: clampPct(body && body.danger, 80),
+        barLength: Number(body && body.barLength) > 0 ? Number(body.barLength) : 180,
       }
+    }
+
+    /** 把数字限制在 [min, max]，非法值回落到 min。 */
+    function clampRange(value, min, max) {
+      const n = Number(value)
+      if (!Number.isFinite(n)) return min
+      return Math.min(max, Math.max(min, n))
+    }
+
+    /**
+     * 滑块 + 数字框联动。拖动滑块立即更新；数字框在失焦或回车时提交，
+     * 避免输入中途被 clamp 打断（例如从 50 改到 500，敲到 5 时不会跳回）。
+     */
+    function RangeSlider(props) {
+      const min = props.min
+      const max = props.max
+      const value = clampRange(props.value, min, max)
+      const [draft, setDraft] = React.useState(String(value))
+      React.useEffect(() => {
+        setDraft(String(value))
+      }, [value])
+      const commit = () => {
+        props.onChange(clampRange(Number(draft), min, max))
+      }
+      return h(
+        'div',
+        { className: '__cm-range' },
+        h('input', {
+          type: 'range',
+          min,
+          max,
+          step: props.step,
+          value,
+          'aria-label': props.label || '',
+          onChange: (event) => props.onChange(Number(event.target.value)),
+        }),
+        h('input', {
+          type: 'number',
+          min,
+          max,
+          step: 1,
+          value: draft,
+          onChange: (event) => setDraft(event.target.value),
+          onBlur: commit,
+          onKeyDown: (event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              commit()
+            }
+          },
+        }),
+        h('span', { className: '__cm-range-unit' }, props.unit || ''),
+      )
+    }
+
+    /** 相邻两个阈值至少相差的百分点，与 host 校验保持一致。 */
+    const PREVIEW_GAP = 5
+
+    /**
+     * 阈值预览：按配置的进度条长度画四色条，三个三角滑块可拖拽；
+     * 每个滑块带 M token 与百分比输入框，两边同步。
+     * 橙色预警的滑块放在条上方，其余两个在下方，避免拥挤。
+     */
+    function ThresholdPreview(props) {
+      const { form, update } = props
+      const barRef = React.useRef(null)
+      const [drag, setDrag] = React.useState(null)
+      const total = Number(form.window) > 0 ? Number(form.window) : DEFAULT_WINDOW
+      const pctOf = (key) => clampRange(form[key], 0, 100)
+      const green = pctOf('green')
+      const warn = pctOf('warn')
+      const danger = pctOf('danger')
+      const limits = {
+        green: [10, Math.max(10, warn - PREVIEW_GAP)],
+        warn: [green + PREVIEW_GAP, Math.max(green + PREVIEW_GAP, danger - PREVIEW_GAP)],
+        danger: [warn + PREVIEW_GAP, 100],
+      }
+
+      React.useEffect(() => {
+        if (!drag) return
+        const move = (event) => {
+          const el = barRef.current
+          if (!el) return
+          const rect = el.getBoundingClientRect()
+          if (!rect.width) return
+          const percent = ((event.clientX - rect.left) / rect.width) * 100
+          const [min, max] = limits[drag]
+          update(drag, Math.round(clampRange(percent, min, max)))
+        }
+        const stop = () => setDrag(null)
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', stop)
+        window.addEventListener('pointercancel', stop)
+        return () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', stop)
+          window.removeEventListener('pointercancel', stop)
+        }
+      }, [drag])
+
+      const tokenValue = (key) => Math.round((pctOf(key) / 100) * total)
+      const thumb = (key, label) => {
+        const [min, max] = limits[key]
+        return h(
+          'div',
+          {
+            className: '__cm-thumb' + (key === 'warn' ? ' is-up' : ''),
+            style: { left: pctOf(key) + '%' },
+          },
+          h(
+            'div',
+            { className: '__cm-thumb-box' },
+            h('input', {
+              type: 'number',
+              className: '__cm-thumb-input',
+              min: 0,
+              max: total,
+              step: 1,
+              value: tokenValue(key),
+              'aria-label': label + ' token 数',
+              onChange: (event) => {
+                const v = Number(event.target.value)
+                if (Number.isFinite(v)) update(key, Math.round(clampRange((v / total) * 100, min, max)))
+              },
+            }),
+            h('span', { className: '__cm-thumb-unit' }, 'M'),
+          ),
+          h(
+            'div',
+            { className: '__cm-thumb-box' },
+            h('input', {
+              type: 'number',
+              className: '__cm-thumb-input',
+              min: 0,
+              max: 100,
+              step: 1,
+              value: Math.round(pctOf(key)),
+              'aria-label': label + ' 百分比',
+              onChange: (event) => {
+                const v = Number(event.target.value)
+                if (Number.isFinite(v)) update(key, Math.round(clampRange(v, min, max)))
+              },
+            }),
+            h('span', { className: '__cm-thumb-unit' }, '%'),
+          ),
+          h('div', { className: '__cm-thumb-label' }, label),
+          h('div', {
+            className: '__cm-thumb-tri',
+            title: label + '：拖拽调整',
+            onPointerDown: (event) => {
+              event.preventDefault()
+              setDrag(key)
+            },
+          }),
+        )
+      }
+
+      return h(
+        'div',
+        { className: '__cm-preview', ref: barRef },
+        h(
+          'div',
+          { className: '__cm-preview-track' },
+          h('span', { className: '__cm-preview-seg', style: { width: green + '%', background: GREEN_COLOR } }),
+          h('span', { className: '__cm-preview-seg', style: { width: warn - green + '%', background: '#3a3a3a' } }),
+          h('span', { className: '__cm-preview-seg', style: { width: danger - warn + '%', background: form.warnColor || '#e6a700' } }),
+          h('span', { className: '__cm-preview-seg', style: { width: 100 - danger + '%', background: form.dangerColor || '#e5534b' } }),
+        ),
+        thumb('green', '绿色起点'),
+        thumb('warn', '预警点'),
+        thumb('danger', '危险点'),
+      )
     }
 
     /**
      * 设置 → 插件 → dsh-usage-bar 详情页下方的「配置」卡。
-     * 8 项设置直接写 host 的 tint.json，保存后约 5 秒内生效；不新增设置按钮。
+     * 10 项设置直接写 host 的 tint.json，保存后约 5 秒内生效；不新增设置按钮。
      */
     function TintSettings() {
       const [form, setForm] = React.useState(null)
@@ -2334,17 +2532,40 @@ window.__ModuleLoader__.load({
         row(
           '窗口容量',
           'M tokens；只影响百分比展示',
-          h('input', {
-            type: 'number',
-            min: 50,
-            max: 2000,
-            step: 10,
+          h(RangeSlider, {
+            label: '窗口容量',
             value: Math.round((form.window / 1000000) * 10) / 10,
-            onChange: (event) => update('window', Math.round(Number(event.target.value) * 1000000)),
+            min: 50,
+            max: 1000,
+            step: 25,
+            unit: 'M tokens',
+            onChange: (v) => update('window', Math.round(v * 1000000)),
           }),
         ),
-        row('橙色预警', '占用达到该百分比时转为橙色', number('warn', 10, form.danger - 5, 1)),
-        row('红色预警', '占用达到该百分比时转为红色', number('danger', form.warn + 5, 100, 1)),
+        row(
+          '进度条长度',
+          'px；同时决定下方预览条的长度',
+          h(RangeSlider, {
+            label: '进度条长度',
+            value: form.barLength,
+            min: 120,
+            max: 400,
+            step: 10,
+            unit: 'px',
+            onChange: (v) => update('barLength', Math.round(v)),
+          }),
+        ),
+        h(
+          'div',
+          { className: '__cm-setting __cm-setting-block' },
+          h(
+            'div',
+            { className: '__cm-setting-label' },
+            h('span', null, '阈值预览'),
+            h('span', { className: '__cm-setting-hint' }, '拖拽三角或直接改 M / %；三点依次递增'),
+          ),
+          h(ThresholdPreview, { form, update }),
+        ),
         row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar')),
         row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable')),
         h(
@@ -2476,6 +2697,7 @@ window.__ModuleLoader__.load({
               if (!alive || !body || !body.ok) return
               if (Number.isFinite(Number(body.warn))) tintConfig.warn = Number(body.warn)
               if (Number.isFinite(Number(body.danger))) tintConfig.danger = Number(body.danger)
+              if (Number.isFinite(Number(body.green))) tintConfig.green = Number(body.green)
               if (typeof body.showBar === 'boolean') tintConfig.showBar = body.showBar
               if (body.showTokens === 'both' || body.showTokens === 'tokens' || body.showTokens === 'percent') {
                 tintConfig.showTokens = body.showTokens
@@ -2486,6 +2708,9 @@ window.__ModuleLoader__.load({
               for (const fn of disabledListeners) fn()
               if (Number.isFinite(Number(body.window)) && Number(body.window) > 0) {
                 tintConfig.window = Number(body.window)
+              }
+              if (Number.isFinite(Number(body.barLength)) && Number(body.barLength) > 0) {
+                tintConfig.barLength = Number(body.barLength)
               }
               if (isHexColor(body.warnColor)) tintConfig.warnColor = body.warnColor
               if (isHexColor(body.dangerColor)) tintConfig.dangerColor = body.dangerColor
