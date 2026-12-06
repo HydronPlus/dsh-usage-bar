@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage-bar",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "description": "DSH plugin: a billed-input usage bar in the session header, sidebar session title tinting, and /handoff.",
   "type": "module",
   "main": "src/index.js",

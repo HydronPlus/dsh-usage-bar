@@ -167,7 +167,9 @@ window.__ModuleLoader__.load({
 .__cm-range input[type=number]{width:64px;box-sizing:border-box;font-size:11px;padding:2px 4px;text-align:right;border-radius:var(--dsw-radius-xs,4px);border:1px solid var(--dsw-alias-border-l4,#3a3a3a);background:var(--dsw-alias-bg-layer-2,#1e1e1e);color:var(--dsw-alias-label-primary,#e8e8e8)}
 .__cm-range-unit{font-size:11px;color:var(--dsw-alias-label-tertiary,#9a9a9a);white-space:nowrap}
 .__cm-setting-block{align-items:flex-start}
-.__cm-setting-block .__cm-setting-ctl{flex:1;min-width:0}
+.__cm-setting-block .__cm-setting-ctl{flex:1;min-width:0;flex-direction:column;align-items:stretch;gap:0}
+.__cm-preview-col{width:100%}
+.__cm-prompt-col{width:100%}
 .__cm-preview{position:relative;width:100%;min-width:0;height:152px;margin:2px 0 4px}
 .__cm-preview-track{display:flex;position:absolute;left:0;right:0;top:70px;height:10px;border-radius:5px;overflow:hidden;background:rgba(128,128,128,.30);box-shadow:inset 0 0 0 1px rgba(128,128,128,.18)}
 .__cm-preview-seg{height:100%}
@@ -200,7 +202,7 @@ window.__ModuleLoader__.load({
 .__cm-prompt-row{margin-top:8px}
 .__cm-prompt-label{font-size:11px;color:var(--dsw-alias-label-tertiary,#9a9a9a);margin-bottom:4px}
 .__cm-handoff-seg.is-archive [aria-checked="true"]{background:rgba(229,83,75,.20);border-color:rgba(229,83,75,.6);color:#f08a84}
-.__cm-prompt{width:100%;box-sizing:border-box;background:#101010;border:1px solid #333;border-radius:4px;color:#ddd;font-size:12px;padding:6px 8px;resize:vertical;margin-top:6px}
+.__cm-prompt{width:100%;box-sizing:border-box;background:#101010;border:1px solid #333;border-radius:4px;color:#ddd;font-size:12px;line-height:1.5;padding:6px 8px;resize:vertical;margin-top:6px;min-height:96px}
 .__cm-prompt:disabled{opacity:.5}
 .__cm-source{display:flex;align-items:center;gap:8px}
 .__cm-source-warn{color:#e6a700;font-size:11px}
@@ -2851,9 +2853,13 @@ window.__ModuleLoader__.load({
             h('span', null, '阈值预览'),
             h('span', { className: '__cm-setting-hint' }, '拖拽三角或直接改 M / %；三点依次递增'),
           ),
-          form.showBar
-            ? h(ThresholdPreview, { form, update })
-            : h('div', { className: '__cm-setting-hint' }, '进度条已关闭；打开「顶部进度条」后可调整阈值。'),
+          h(
+            'div',
+            { className: '__cm-setting-ctl __cm-preview-col' },
+            form.showBar
+              ? h(ThresholdPreview, { form, update })
+              : h('div', { className: '__cm-setting-hint' }, '进度条已关闭；打开「顶部进度条」后可调整阈值。'),
+          ),
         ),
         row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar', '侧栏标题着色')),
         row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable', '标记停用按钮')),
@@ -2901,27 +2907,31 @@ window.__ModuleLoader__.load({
           ),
           h(
             'div',
-            { className: '__cm-prompt-row' },
-            h('div', { className: '__cm-prompt-label' }, '旧对话：生成交接文件'),
-            h('textarea', {
-              className: '__cm-prompt',
-              rows: 4,
-              disabled: !form.handoffEnabled,
-              value: form.handoffOldPrompt || DEFAULT_OLD_PROMPT,
-              onChange: (event) => update('handoffOldPrompt', event.target.value),
-            }),
-          ),
-          h(
-            'div',
-            { className: '__cm-prompt-row' },
-            h('div', { className: '__cm-prompt-label' }, '新对话：引导读取交接文件'),
-            h('textarea', {
-              className: '__cm-prompt',
-              rows: 4,
-              disabled: !form.handoffEnabled,
-              value: form.handoffNewPrompt || DEFAULT_NEW_PROMPT,
-              onChange: (event) => update('handoffNewPrompt', event.target.value),
-            }),
+            { className: '__cm-setting-ctl __cm-prompt-col' },
+            h(
+              'div',
+              { className: '__cm-prompt-row' },
+              h('div', { className: '__cm-prompt-label' }, '旧对话：生成交接文件'),
+              h('textarea', {
+                className: '__cm-prompt',
+                rows: 5,
+                disabled: !form.handoffEnabled,
+                value: form.handoffOldPrompt || DEFAULT_OLD_PROMPT,
+                onChange: (event) => update('handoffOldPrompt', event.target.value),
+              }),
+            ),
+            h(
+              'div',
+              { className: '__cm-prompt-row' },
+              h('div', { className: '__cm-prompt-label' }, '新对话：引导读取交接文件'),
+              h('textarea', {
+                className: '__cm-prompt',
+                rows: 5,
+                disabled: !form.handoffEnabled,
+                value: form.handoffNewPrompt || DEFAULT_NEW_PROMPT,
+                onChange: (event) => update('handoffNewPrompt', event.target.value),
+              }),
+            ),
           ),
         ),
         h('div', { className: '__cm-settings-group' }, '数据源'),
@@ -2972,7 +2982,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         try {
-          console.info('[dsh-usage-bar] client bundle 0.5.8 loaded')
+          console.info('[dsh-usage-bar] client bundle 0.5.9 loaded')
         } catch {}
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
