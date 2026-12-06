@@ -1818,6 +1818,13 @@ window.__ModuleLoader__.load({
       pollMs: POLL_MS,
       tintSidebar: true,
       showDisable: true,
+      colorHint: true,
+      handoffEnabled: true,
+      handoffOldAction: 'mark',
+      handoffOldPrompt: '',
+      handoffNewPrompt: '',
+      sourceContext: true,
+      sourceCostMeter: true,
     }
 
     /** 全量会话用量缓存：normalize 后的 id -> 会话摘要。 */
@@ -2933,6 +2940,15 @@ window.__ModuleLoader__.load({
               if (POLL_MS_VALUES.indexOf(Number(body.pollMs)) >= 0) tintConfig.pollMs = Number(body.pollMs)
               if (typeof body.tintSidebar === 'boolean') tintConfig.tintSidebar = body.tintSidebar
               if (typeof body.showDisable === 'boolean') tintConfig.showDisable = body.showDisable
+              if (typeof body.colorHint === 'boolean') tintConfig.colorHint = body.colorHint
+              if (typeof body.handoffEnabled === 'boolean') tintConfig.handoffEnabled = body.handoffEnabled
+              if (body.handoffOldAction === 'none' || body.handoffOldAction === 'archive' || body.handoffOldAction === 'mark') {
+                tintConfig.handoffOldAction = body.handoffOldAction
+              }
+              if (typeof body.handoffOldPrompt === 'string') tintConfig.handoffOldPrompt = body.handoffOldPrompt
+              if (typeof body.handoffNewPrompt === 'string') tintConfig.handoffNewPrompt = body.handoffNewPrompt
+              if (typeof body.sourceContext === 'boolean') tintConfig.sourceContext = body.sourceContext
+              if (typeof body.sourceCostMeter === 'boolean') tintConfig.sourceCostMeter = body.sourceCostMeter
               for (const fn of disabledListeners) fn()
               if (Number.isFinite(Number(body.window)) && Number(body.window) > 0) {
                 tintConfig.window = Number(body.window)
