@@ -188,6 +188,18 @@ window.__ModuleLoader__.load({
 .__cm-action-btn.is-on{background:rgba(230,167,0,.18);border-color:rgba(230,167,0,.55);color:#f0c05a}
 .__cm-action-btn.is-archive.is-on{background:rgba(229,83,75,.18);border-color:rgba(229,83,75,.55);color:#f08a84}
 .__cm-action-btn:disabled{opacity:.4;cursor:not-allowed}
+.__cm-settings-actions{display:flex;gap:8px;margin-top:2px}
+.__cm-action-btn.is-save{background:var(--dsw-alias-brand-primary,#3fb950);border-color:var(--dsw-alias-brand-primary,#3fb950);color:#0f1a12;font-weight:600}
+.__cm-action-btn.is-save.is-saved{background:#2ea043;border-color:#2ea043;color:#fff}
+.__cm-action-btn.is-reset{background:rgba(229,83,75,.16);border-color:rgba(229,83,75,.4);color:#e5534b}
+.__cm-skeleton{height:28px;border-radius:4px;background:linear-gradient(90deg,#1c1c1c 25%,#262626 37%,#1c1c1c 63%);background-size:400% 100%;animation:__cm-skeleton 1.2s ease infinite}
+@keyframes __cm-skeleton{0%{background-position:100% 50%}100%{background-position:0 50%}}
+.__cm-color{display:flex;align-items:center;gap:6px}
+.__cm-color input[type=color]{width:28px;height:22px;padding:0;border:1px solid var(--dsw-alias-border-l4,#3a3a3a);border-radius:4px;background:transparent}
+.__cm-color-hex{font-size:11px;color:var(--dsw-alias-label-tertiary,#9a9a9a)}
+.__cm-prompt-row{margin-top:8px}
+.__cm-prompt-label{font-size:11px;color:var(--dsw-alias-label-tertiary,#9a9a9a);margin-bottom:4px}
+.__cm-handoff-seg.is-archive [aria-checked="true"]{background:rgba(229,83,75,.20);border-color:rgba(229,83,75,.6);color:#f08a84}
 .__cm-prompt{width:100%;box-sizing:border-box;background:#101010;border:1px solid #333;border-radius:4px;color:#ddd;font-size:12px;padding:6px 8px;resize:vertical;margin-top:6px}
 .__cm-prompt:disabled{opacity:.5}
 .__cm-source{display:flex;align-items:center;gap:8px}
@@ -2586,6 +2598,7 @@ window.__ModuleLoader__.load({
       const [available, setAvailable] = React.useState({ context: true, costMeter: true })
 
       const [error, setError] = React.useState('')
+      const [flash, setFlash] = React.useState(false)
 
       React.useEffect(() => {
         let alive = true
@@ -2633,7 +2646,19 @@ window.__ModuleLoader__.load({
       // 再决定「读取中」的占位渲染，否则 form 从 null 变成对象时会多出 hooks，React 会抛
       // 「Rendered more hooks than during the previous render」并让整个配置卡消失。
       if (!form) {
-        return h('div', { className: '__cm-settings' }, '读取配置…')
+        return h(
+          'div',
+          { className: '__cm-settings' },
+          h(
+            'div',
+            { className: '__cm-settings-head' },
+            h('div', { className: '__cm-settings-title' }, '配置'),
+            h('div', { className: '__cm-settings-sub' }, '正在读取配置…'),
+          ),
+          h('div', { className: '__cm-skeleton' }),
+          h('div', { className: '__cm-skeleton' }),
+          h('div', { className: '__cm-skeleton' }),
+        )
       }
 
       const dirty = JSON.stringify(form) !== initial
@@ -2686,6 +2711,26 @@ window.__ModuleLoader__.load({
           label,
         )
 
+      const colorInput = (key) =>
+        h(
+          'div',
+          { className: '__cm-color' },
+          h('input', {
+            type: 'color',
+            value: form[key] || '#e6a700',
+            'aria-label': key,
+            onChange: (event) => update(key, event.target.value),
+          }),
+          h('span', { className: '__cm-color-hex' }, form[key] || ''),
+        )
+
+      const normalizePrompts = (payload) => {
+        const clean = { ...payload }
+        if (clean.handoffOldPrompt === DEFAULT_OLD_PROMPT) clean.handoffOldPrompt = ''
+        if (clean.handoffNewPrompt === DEFAULT_NEW_PROMPT) clean.handoffNewPrompt = ''
+        return clean
+      }
+
       const sourceToggle = (key, ok) =>
         h(
           'div',
@@ -2710,7 +2755,7 @@ window.__ModuleLoader__.load({
           const res = await fetch(TINT_ROUTE, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(payload || form),
+            body: JSON.stringify(normalizePrompts(payload || form)),
           })
           const body = await res.json().catch(() => null)
           if (!res.ok || !body || body.ok === false) {
@@ -2720,7 +2765,8 @@ window.__ModuleLoader__.load({
           const next = pickTintSettings(body)
           setForm(next)
           setInitial(JSON.stringify(next))
-
+          setFlash(true)
+          setTimeout(() => setFlash(false), 1600)
         } catch (err) {
           setError('保存失败：' + (err && err.message ? err.message : String(err)))
         } finally {
@@ -2741,6 +2787,7 @@ window.__ModuleLoader__.load({
             '显示、刷新频率、告警阈值、交接与数据源。',
           ),
         ),
+        h('div', { className: '__cm-settings-group' }, '界面'),
         row('顶部进度条', '关闭后会话头部不再显示进度条', toggle('showBar', '顶部进度条')),
         row(
           '显示方式',
@@ -2804,11 +2851,15 @@ window.__ModuleLoader__.load({
             h('span', null, '阈值预览'),
             h('span', { className: '__cm-setting-hint' }, '拖拽三角或直接改 M / %；三点依次递增'),
           ),
-          h(ThresholdPreview, { form, update }),
+          form.showBar
+            ? h(ThresholdPreview, { form, update })
+            : h('div', { className: '__cm-setting-hint' }, '进度条已关闭；打开「顶部进度条」后可调整阈值。'),
         ),
         row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar', '侧栏标题着色')),
         row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable', '标记停用按钮')),
-        row('文字颜色提示', '关闭后黄/红区不改变文字与标题颜色', toggle('colorHint', '文字颜色提示')),
+        row('预警颜色', '黄区文字与侧栏标题的颜色', colorInput('warnColor')),
+        row('危险颜色', '红区文字与侧栏标题的颜色', colorInput('dangerColor')),
+        h('div', { className: '__cm-settings-group' }, '交接'),
         row('交接指令', '关闭后 /handoff 与交接文件命令不可用', toggle('handoffEnabled', '交接指令')),
         h(
           'div',
@@ -2821,10 +2872,22 @@ window.__ModuleLoader__.load({
           ),
           h(
             'div',
-            { className: '__cm-action-seg' },
-            actionButton('none', '不处理', false),
-            actionButton('mark', '标记停用', !form.showDisable),
-            actionButton('archive', '归档会话', false, 'is-archive'),
+            { className: '__cm-handoff-seg' + (form.handoffOldAction === 'archive' ? ' is-archive' : '') },
+            h(SegmentedControl, {
+              id: 'cm-handoff-old-action',
+              value: form.handoffOldAction,
+              options: [
+                { value: 'none', label: '不处理' },
+                { value: 'mark', label: '标记停用' },
+                { value: 'archive', label: '归档会话' },
+              ],
+              label: '交接后旧对话',
+              onChange: (next) => {
+                if (next === 'mark' && !form.showDisable) return
+                userPicked.current = true
+                update('handoffOldAction', next)
+              },
+            }),
           ),
         ),
         h(
@@ -2836,23 +2899,32 @@ window.__ModuleLoader__.load({
             h('span', null, '交接提示词'),
             h('span', { className: '__cm-setting-hint' }, '旧对话生成交接文件 / 新对话引导读取；留空用默认模板'),
           ),
-          h('textarea', {
-            className: '__cm-prompt',
-            rows: 3,
-            disabled: !form.handoffEnabled,
-            value: form.handoffOldPrompt,
-            placeholder: DEFAULT_OLD_PROMPT,
-            onChange: (event) => update('handoffOldPrompt', event.target.value),
-          }),
-          h('textarea', {
-            className: '__cm-prompt',
-            rows: 3,
-            disabled: !form.handoffEnabled,
-            value: form.handoffNewPrompt,
-            placeholder: DEFAULT_NEW_PROMPT,
-            onChange: (event) => update('handoffNewPrompt', event.target.value),
-          }),
+          h(
+            'div',
+            { className: '__cm-prompt-row' },
+            h('div', { className: '__cm-prompt-label' }, '旧对话：生成交接文件'),
+            h('textarea', {
+              className: '__cm-prompt',
+              rows: 4,
+              disabled: !form.handoffEnabled,
+              value: form.handoffOldPrompt || DEFAULT_OLD_PROMPT,
+              onChange: (event) => update('handoffOldPrompt', event.target.value),
+            }),
+          ),
+          h(
+            'div',
+            { className: '__cm-prompt-row' },
+            h('div', { className: '__cm-prompt-label' }, '新对话：引导读取交接文件'),
+            h('textarea', {
+              className: '__cm-prompt',
+              rows: 4,
+              disabled: !form.handoffEnabled,
+              value: form.handoffNewPrompt || DEFAULT_NEW_PROMPT,
+              onChange: (event) => update('handoffNewPrompt', event.target.value),
+            }),
+          ),
         ),
+        h('div', { className: '__cm-settings-group' }, '数据源'),
         row(
           '从 dsh-context 获取数据',
           available.context ? '' : '未检测到 dsh-context 插件',
@@ -2867,24 +2939,28 @@ window.__ModuleLoader__.load({
           'div',
           { className: '__cm-settings-foot' },
           h(
-            Button,
-            {
-              variant: 'primary',
-              disabled: saving || !dirty,
-              onClick: () => save(),
-            },
-            saving ? '保存中…' : dirty ? '保存' : '已是最新',
-          ),
-
-          h(
-            Button,
-            {
-              variant: 'ghost',
-              className: '__cm-settings-reset',
-              disabled: saving,
-              onClick: reset,
-            },
-            '恢复默认设置',
+            'div',
+            { className: '__cm-action-seg __cm-settings-actions' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: '__cm-action-btn is-save' + (flash ? ' is-saved' : ''),
+                disabled: saving || !dirty,
+                onClick: () => save(),
+              },
+              saving ? '保存中…' : !dirty ? '已是最新' : flash ? '已保存' : '保存设置',
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: '__cm-action-btn is-reset',
+                disabled: saving,
+                onClick: reset,
+              },
+              '恢复默认设置',
+            ),
           ),
           error ? h('span', { className: '__cm-settings-status is-bad' }, error) : null,
         ),
@@ -2896,7 +2972,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         try {
-          console.info('[dsh-usage-bar] client bundle 0.5.7 loaded')
+          console.info('[dsh-usage-bar] client bundle 0.5.8 loaded')
         } catch {}
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
