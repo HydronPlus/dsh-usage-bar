@@ -369,7 +369,12 @@ mod.apply({
   },
   slots: {
     inject(name, cb) {
-      cb()
+      const effect = cb()
+      // slots.inject 的回调既可以是普通函数（返回 disposer），也可以是 generator（yield 注册项）。
+      if (effect && typeof effect.next === 'function') {
+        let step = effect.next()
+        while (!step.done) step = effect.next(step.value)
+      }
     },
     register(config, component) {
       registrations.push({ config, component })
@@ -377,6 +382,11 @@ mod.apply({
     },
   },
 })
+
+const sectionReg = registrations.find((r) => r.config.name === 'plugins.detail.section')
+assert.ok(sectionReg, '应注册插件详情页配置区槽位')
+assert.equal(sectionReg.config.id, 'context-meter-settings')
+assert.equal(typeof sectionReg.component, 'function')
 
 const headerReg = registrations.find((r) => r.config.name === 'conversation.session.header.actions')
 const sidebarReg = registrations.find((r) => r.config.name === 'sidebar.session.row.leading')

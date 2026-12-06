@@ -2511,6 +2511,18 @@ window.__ModuleLoader__.load({
      * 设置 → 插件 → dsh-usage-bar 详情页下方的「配置」卡。
      * 10 项设置直接写 host 的 tint.json，保存后约 5 秒内生效；不新增设置按钮。
      */
+    /** plugins.detail.section 入口：只在本插件的 bundle 页/row 页渲染配置卡。 */
+    function SettingsSection(props) {
+      try {
+        const subject = props && (props.subject || props)
+        if (!subject || (subject.kind !== 'bundle' && subject.kind !== 'row')) return null
+        if (!isSelfSubject(subject)) return null
+        return h(TintSettings)
+      } catch (err) {
+        return h('div', { className: '__cm-settings' }, '配置加载失败：' + String(err))
+      }
+    }
+
     function TintSettings() {
       const [form, setForm] = React.useState(null)
       const [initial, setInitial] = React.useState('')
@@ -2538,10 +2550,6 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      if (!form) {
-        return h('div', { className: '__cm-settings' }, '读取配置…')
-      }
-
       const update = (key, value) => {
 
         setForm((prev) => ({ ...prev, [key]: value }))
@@ -2564,6 +2572,13 @@ window.__ModuleLoader__.load({
           setForm((p) => ({ ...p, handoffOldAction: 'mark' }))
         }
       }, [form && form.showDisable])
+
+      // 所有 hooks 必须在本组件每次渲染时按同样顺序执行：等 useRef/useEffect 都声明完，
+      // 再决定「读取中」的占位渲染，否则 form 从 null 变成对象时会多出 hooks，React 会抛
+      // 「Rendered more hooks than during the previous render」并让整个配置卡消失。
+      if (!form) {
+        return h('div', { className: '__cm-settings' }, '读取配置…')
+      }
 
       const dirty = JSON.stringify(form) !== initial
 
@@ -2826,12 +2841,12 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
-        ctx.slots.inject('plugins.detail.section', () =>
-          ctx.slots.register(
+        ctx.slots.inject('plugins.detail.section', function* () {
+          yield ctx.slots.register(
             { name: 'plugins.detail.section', id: 'context-meter-settings', order: 10 },
-            (props) => (isSelfSubject(props?.subject) ? h(TintSettings) : null),
-          ),
-        )
+            SettingsSection,
+          )
+        })
         ctx.effect(() => {
           const el = document.createElement('style')
           el.setAttribute('data-context-meter', '')
