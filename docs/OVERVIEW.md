@@ -27,7 +27,7 @@
 
 - [README](https://github.com/HydronPlus/dsh-usage-bar#readme)
 - [技术说明](https://github.com/HydronPlus/dsh-usage-bar/blob/main/docs/DETAIL.md)
-- [版本记录](https://github.com/HydronPlus/dsh-usage-bar/blob/main/CHANGELOG.md)
+- [版本历史](https://github.com/HydronPlus/dsh-usage-bar/blob/main/VersionHistory.md)
 - [发布记录](https://github.com/HydronPlus/dsh-usage-bar/releases)
 
-版本号见版本记录与发布记录。
+版本号见版本历史与发布记录。

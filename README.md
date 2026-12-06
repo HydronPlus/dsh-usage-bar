@@ -169,7 +169,7 @@ Prompt to the new conversation:
 | --- | --- |
 | [Technical notes](docs/DETAIL.md) | Data sources, host and client halves, DOM tinting, disable state |
 | [Development notes](docs/Development.md) | Directory layout, offline smoke test, debug channel, release steps |
-| [Version history](CHANGELOG.md) | Published version history |
+| [Version history](VersionHistory.md) | Published version history |
 | [Releases](https://github.com/HydronPlus/dsh-usage-bar/releases) | Published release notes |
 
 ## How it works

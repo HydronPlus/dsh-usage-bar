@@ -440,7 +440,7 @@ def render_review(out: Path):
     rows = [
         (tr("语言", "Language"), "English + 简体中文" if not en else "English + 简体中文"),
         (tr("README", "README"), tr("已按 REA 结构重写", "Rewritten in the REA layout")),
-        (tr("更新日志", "CHANGELOG"), tr("只有 R-v0.1.0 与 B-v0.2.0", "Only R-v0.1.0 and B-v0.2.0")),
+        (tr("版本历史", "Version history"), tr("只有 R-v0.1.0 与 B-v0.2.0", "Only R-v0.1.0 and B-v0.2.0")),
         (tr("版本日志", "Version log"), tr("本地保留，不入库", "Kept locally, not in the repo")),
         (tr("Tag", "Tag"), "B-v0.2.0"),
         (tr("发布", "Release"), tr("GitHub Pre-release 已发布", "GitHub Pre-release published")),

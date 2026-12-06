@@ -1,6 +1,4 @@
-# dsh-usage-bar: B-v0.4.0
-
-**Beta Release · 2026-12-06**
+# Beta Release-v0.4.0 · 2026.12.6
 
 `/handoff` is now a fully automatic flow, and the handoff dialog and plugin page are refreshed.
 

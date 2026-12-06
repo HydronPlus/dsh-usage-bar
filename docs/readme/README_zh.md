@@ -238,7 +238,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 | --- | --- |
 | [技术说明](../DETAIL.md) | 数据源与合并规则、host/client 两半、显示规则、DOM 着色、停用状态 |
 | [开发笔记](../Development.md) | 目录约定、离线冒烟、调试通道、易踩点、验证清单、发布步骤 |
-| [版本记录](../../CHANGELOG.md) | 各版本的变更记录 |
+| [版本历史](../../VersionHistory.md) | 各版本的变更记录 |
 | [发布记录](https://github.com/HydronPlus/dsh-usage-bar/releases) | 已发布的发布说明 |
 
 ## 工作原理

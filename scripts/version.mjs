@@ -92,7 +92,7 @@ function label(entry) {
 
 function previousLabel(current) {
   const prev = latest(listVersions(), current.name);
-  return prev ? label(prev) : '无（启用规范前的历史见 CHANGELOG）';
+  return prev ? label(prev) : '无（启用规范前的历史见版本历史 VersionHistory.md）';
 }
 
 function templatePath() {
