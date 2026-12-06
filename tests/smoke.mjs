@@ -345,9 +345,15 @@ const fakeReact = {
   useState: (v) => [v, () => {}],
   useEffect: () => {},
 }
+const fakePrimitives = {
+  Button: (props) => ({ type: 'button', props }),
+  Switch: (props) => ({ type: 'switch', props }),
+  SegmentedControl: (props) => ({ type: 'segmented', props }),
+}
 const mod = captured.factory((name) => {
   if (name === 'react') return fakeReact
   if (name === 'react-dom') return { createPortal: (node) => node }
+  if (name === '@deepseek-ai/dsh-client-ui-primitives') return fakePrimitives
   throw new Error('unexpected require: ' + name)
 })
 assert.deepEqual(mod.inject, ['slots'])

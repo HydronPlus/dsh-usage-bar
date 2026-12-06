@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const ReactDOM = require('react-dom')
+    const { Button, SegmentedControl, Switch } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
 
     /** 配置拉不到时的兜底上限：500M（十进制，token 计数口径）。 */
@@ -164,8 +165,8 @@ window.__ModuleLoader__.load({
 .__cm-preview-seg{height:100%}
 .__cm-thumb{position:absolute;top:84px;transform:translateX(-50%);display:flex;flex-direction:column-reverse;align-items:center;gap:1px;width:64px}
 .__cm-thumb.is-up{top:0;height:70px;flex-direction:column;justify-content:flex-end}
-.__cm-thumb-tri{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:10px solid #fff;cursor:grab;flex:none}
-.__cm-thumb.is-up .__cm-thumb-tri{border-top:0;border-bottom:10px solid #fff}
+.__cm-thumb-tri{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #fff;cursor:grab;flex:none}
+.__cm-thumb.is-up .__cm-thumb-tri{border-bottom:0;border-top:10px solid #fff}
 .__cm-thumb-label{font-size:10px;color:#9a9a9a;white-space:nowrap}
 .__cm-thumb-box{display:flex;align-items:center;gap:2px}
 .__cm-thumb-input{width:52px;font-size:11px;padding:1px 2px;text-align:center;background:#1e1e1e;color:#e8e8e8;border:1px solid #3a3a3a;border-radius:4px}
@@ -2457,11 +2458,11 @@ window.__ModuleLoader__.load({
           h('div', { className: '__cm-setting-ctl' }, control),
         )
 
-      const toggle = (key) =>
-        h('input', {
-          type: 'checkbox',
+      const toggle = (key, label) =>
+        h(Switch, {
           checked: Boolean(form[key]),
-          onChange: (event) => update(key, event.target.checked),
+          label,
+          onChange: (next) => update(key, next),
         })
 
       const number = (key, min, max, step) =>
@@ -2512,26 +2513,32 @@ window.__ModuleLoader__.load({
             '显示、刷新频率与告警阈值。保存后写入项目目录的 tint.json，约 5 秒内生效，不用重启 DSH。',
           ),
         ),
-        row('顶部进度条', '关闭后会话头部不再显示进度条', toggle('showBar')),
+        row('顶部进度条', '关闭后会话头部不再显示进度条', toggle('showBar', '顶部进度条')),
         row(
           '显示方式',
           '',
-          h(
-            'select',
-            { value: form.showTokens, onChange: (event) => update('showTokens', event.target.value) },
-            h('option', { value: 'both' }, 'Token 与百分比'),
-            h('option', { value: 'tokens' }, '仅 Token'),
-            h('option', { value: 'percent' }, '仅百分比'),
-          ),
+          h(SegmentedControl, {
+            id: 'cm-show-tokens',
+            value: form.showTokens,
+            options: [
+              { value: 'both', label: 'Token 与百分比' },
+              { value: 'tokens', label: '仅 Token' },
+              { value: 'percent', label: '仅百分比' },
+            ],
+            label: '显示方式',
+            onChange: (next) => update('showTokens', next),
+          }),
         ),
         row(
           '刷新频率',
           '',
-          h(
-            'select',
-            { value: form.pollMs, onChange: (event) => update('pollMs', Number(event.target.value)) },
-            ...POLL_MS_VALUES.map((ms) => h('option', { value: ms }, String(ms / 1000) + ' 秒')),
-          ),
+          h(SegmentedControl, {
+            id: 'cm-poll-ms',
+            value: form.pollMs,
+            options: POLL_MS_VALUES.map((ms) => ({ value: ms, label: String(ms / 1000) + ' 秒' })),
+            label: '刷新频率',
+            onChange: (next) => update('pollMs', next),
+          }),
         ),
         row(
           '窗口容量',
@@ -2570,16 +2577,15 @@ window.__ModuleLoader__.load({
           ),
           h(ThresholdPreview, { form, update }),
         ),
-        row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar')),
-        row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable')),
+        row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar', '侧栏标题着色')),
+        row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable', '标记停用按钮')),
         h(
           'div',
           { className: '__cm-settings-foot' },
           h(
-            'button',
+            Button,
             {
-              type: 'button',
-              className: '__cm-settings-save',
+              variant: 'primary',
               disabled: saving || !dirty,
               onClick: save,
             },
