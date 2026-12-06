@@ -452,6 +452,52 @@ const write = helpers.buildWritePrompt('C:/tmp/h.md', 'danger-full-access', 'sta
 assert.ok(write.includes('执行 handoff 时的权限：danger-full-access'), '交接词应写明执行时的权限')
 assert.ok(write.includes('工作模式：standard'), '交接词应写明工作模式')
 assert.ok(!write.includes('undefined'), '交接词不应出现 undefined')
+// 交接提示词：固定头不可编辑、框内段可改，变量统一 [/name] 写法
+const fixedHead = '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：'
+assert.ok(write.startsWith(fixedHead + '\nC:/tmp/h.md'), '旧对话提示词第一行应是固定头，第二行是路径')
+assert.equal(write.split(fixedHead).length - 1, 1, '固定头只出现一次，不重复拼接')
+assert.ok(write.includes('\n\n要求：'), '固定头与要求段之间应有空行')
+assert.ok(!write.includes('[/'), '默认提示词不应残留 [/变量]')
+assert.ok(!write.includes('{filePath}'), '默认提示词不应残留 {filePath}')
+const bootDefault = helpers.buildBootstrapPrompt('/a/handoff.md', '/p', '/g/AGENTS.md', 'T #1', 'standard')
+assert.ok(bootDefault.startsWith('这是一个从上一个对话接续的新对话。'), '新对话提示词应以固定引导句开头')
+assert.ok(bootDefault.includes('1. /g/AGENTS.md'), '读取清单应填入全局 AGENTS 路径')
+assert.ok(bootDefault.includes('2. /p/AGENTS.md（若存在）'), '读取清单应填入项目 AGENTS 路径')
+assert.ok(bootDefault.includes('交接文件（上一个对话的工作总结）：\n/a/handoff.md'), '交接文件路径应替换')
+assert.ok(bootDefault.includes('你的会话标题将由系统命名为「T #1」。'), '标题变量应替换')
+assert.ok(bootDefault.includes('继承的工作模式：standard'), '模式变量应替换')
+assert.ok(!bootDefault.includes('[/'), '默认新对话提示词不应残留 [/变量]')
+assert.equal(bootDefault.split('这是一个从上一个对话接续的新对话。').length - 1, 1, '新对话固定头只出现一次')
+const customWrite = helpers.buildWritePrompt('D:/h.md', 'read-only', 'ptc', '要求：\n1. 自定义 [/path] 与 {agentPreset}')
+assert.ok(customWrite.startsWith(fixedHead + '\nD:/h.md'), '自定义要求段不应替换固定头')
+assert.ok(customWrite.includes('1. 自定义 D:/h.md 与 ptc'), '自定义段应同时支持 [/path] 与旧 {agentPreset}')
+assert.ok(!customWrite.includes('3. 额外注明'), '自定义段不应混入默认条目')
+const legacyWrite = helpers.buildWritePrompt('E:/h.md', 'read-only', 'ptc', fixedHead + '\n{filePath}\n要求：\n1. 旧版整段自定义')
+assert.equal(
+  legacyWrite,
+  fixedHead + '\nE:/h.md\n要求：\n1. 旧版整段自定义',
+  '旧版整段自定义应原样生效，不重复拼固定头',
+)
+assert.ok(helpers.isLegacyWholePrompt(fixedHead + '\n...'), '应识别旧版整段自定义')
+assert.ok(!helpers.isLegacyWholePrompt('要求：\n1. 自定义'), '普通要求段不应被判为旧版整段')
+assert.equal(
+  helpers.applyHandoffVars('[/path]|{filePath}|[/title]', { path: '/x', title: '' }),
+  '/x|/x|',
+  '变量与旧占位符都应替换，空值替空串',
+)
+const legacyBoot = helpers.buildBootstrapPrompt(
+  'F:/h.md',
+  'F:/p',
+  '/g/A.md',
+  'T',
+  'std',
+  '这是一个从上一个对话接续的新对话。\n{filePath} / {cwd} / {title}',
+)
+assert.ok(legacyBoot.includes('F:/h.md / F:/p / T'), '旧版新对话整段自定义仍解析旧占位符')
+assert.equal(legacyBoot.split('这是一个从上一个对话接续的新对话。').length - 1, 1, '旧版整段不重复拼固定头')
+const bootNoCwd = helpers.buildBootstrapPrompt('/a/h.md', '', '', '', 'standard')
+assert.ok(!bootNoCwd.includes('[/cwd]'), '缺省的可选行应整行移除，而不是留占位')
+assert.ok(!bootNoCwd.includes('[/title]'), '缺省标题行应整行移除')
 // 工作模式读取：快照里真实字段是 projectionValues.agentPreset
 assert.equal(
   helpers.agentPresetOfSnapshot({ a: { projectionValues: { agentPreset: 'ptc' } } }, 'a'),

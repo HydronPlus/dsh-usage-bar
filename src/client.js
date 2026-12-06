@@ -204,6 +204,15 @@ window.__ModuleLoader__.load({
 .__cm-handoff-seg.is-archive [aria-checked="true"]{background:rgba(229,83,75,.20);border-color:rgba(229,83,75,.6);color:#f08a84}
 .__cm-prompt{width:100%;box-sizing:border-box;background:#101010;border:1px solid #333;border-radius:4px;color:#ddd;font-size:12px;line-height:1.5;padding:6px 8px;resize:vertical;margin-top:6px;min-height:96px}
 .__cm-prompt:disabled{opacity:.5}
+.__cm-prompt-block > .__cm-setting-label{flex:0 0 168px;min-width:132px}
+.__cm-prompt-two-col{display:flex;gap:14px;align-items:flex-start}
+.__cm-prompt-side{flex:0 0 150px;min-width:132px;display:flex;flex-direction:column;gap:3px}
+.__cm-prompt-main{flex:1;min-width:0}
+.__cm-prompt-vars{display:flex;flex-direction:column;gap:3px;margin-top:4px;padding-top:5px;border-top:1px dashed #2a2a2a}
+.__cm-prompt-var{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#8a8a8a;white-space:nowrap}
+.__cm-prompt-fixed{margin:0;width:100%;box-sizing:border-box;background:#181818;border:1px solid #2e2e2e;border-radius:4px;color:#b9b9b9;font-size:12px;line-height:1.55;padding:8px 10px;white-space:pre-wrap;word-break:break-word;font-family:inherit}
+.__cm-prompt-legacy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:6px 8px;background:rgba(230,167,0,.1);border:1px solid rgba(230,167,0,.35);border-radius:4px;font-size:11px;color:#e6c06a}
+.__cm-prompt-legacy .__cm-action-btn{padding:2px 8px;font-size:11px}
 .__cm-source{display:flex;align-items:center;gap:8px}
 .__cm-source-warn{color:#e6a700;font-size:11px}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
@@ -456,62 +465,117 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const DEFAULT_OLD_PROMPT =
-      '默认模板：要求生成交接 Markdown 文档，包含任务、已完成工作、改动文件、决策与原因、未完成事项、工作模式、项目路径、发布状态与版本号。'
-    const DEFAULT_NEW_PROMPT =
-      '默认模板：引导新对话先读取 AGENTS、README、MEMORY 和交接文件，概括状态后等待指令。'
+    // ---- 交接提示词：只读固定头 + 可编辑段（空 = 用默认段）----
+
+    /** 变量对照：[/name] 为新写法，legacy 是旧版 {xxx} 占位符。 */
+    const HANDOFF_VARS = {
+      path: { legacy: 'filePath', desc: '交接文件绝对路径' },
+      title: { legacy: 'title', desc: '新会话标题' },
+      mode: { legacy: 'agentPreset', desc: '工作模式' },
+      permission: { legacy: 'permission', desc: '执行权限预设' },
+      cwd: { legacy: 'cwd', desc: '工作目录' },
+      agents: { legacy: 'globalAgents', desc: '全局 AGENTS 文件路径' },
+    }
+
+    /** 替换 [/name] 与旧 {xxx}；缺省值按空串处理。 */
+    function applyHandoffVars(text, values) {
+      let out = String(text || '')
+      for (const [name, meta] of Object.entries(HANDOFF_VARS)) {
+        const value = values[name] == null ? '' : String(values[name])
+        out = out.split('[/' + name + ']').join(value)
+        if (meta.legacy) out = out.split('{' + meta.legacy + '}').join(value)
+      }
+      return out
+    }
+
+    /** 旧版整段自定义（含固定头）的识别特征。 */
+    function isLegacyWholePrompt(text) {
+      const s = String(text || '')
+      return (
+        s.includes('请把本次对话的工作交接内容写成一份 Markdown 文档') ||
+        s.includes('这是一个从上一个对话接续的新对话')
+      )
+    }
+
+    /** 固定头里可选变量为空时整行省略（如没有标题就不写标题行）。 */
+    function fillFixedPrompt(fixed, values, optional) {
+      const names = Array.isArray(optional) ? optional : []
+      const kept = String(fixed || '')
+        .split('\n')
+        .filter((line) => !names.some((name) => !values[name] && line.includes('[/' + name + ']')))
+      return applyHandoffVars(kept.join('\n'), values)
+    }
+
+    /** 旧对话提示词的固定头：路径由程序填入，配置卡里只读。 */
+    const HANDOFF_OLD_FIXED = [
+      '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：',
+      '[/path]',
+    ].join('\n')
+
+    /** 旧对话可编辑段（「要求」）的默认值。 */
+    const HANDOFF_OLD_BODY_DEFAULT = [
+      '要求：',
+      '1. 正文用中文，Markdown 格式；第一行写成「# 工作交接：<本次对话的标题>」。',
+      '2. 至少包含：当前任务与目标、已完成的工作、修改过的文件（写完整绝对路径）、关键决策与原因、未完成事项与下一步、需要注意的约定或风险。',
+      '3. 额外注明：下一个对话应继承的工作模式（标准 / PTC 计划 / 创造等；没有特别指定就写「与当前对话一致」）、项目的工作目录（绝对路径）、GitHub 与 npm 上的发布状态、当前版本号。',
+      '4. 额外注明：执行 handoff 时的权限：[/permission]（值只写预设名本身，不要加粗、引号或句号）。',
+      '5. 额外注明：工作模式：[/mode]（值只写模式名本身，不要加粗、引号或句号）。',
+      '6. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。',
+      '7. 如果目标目录还不存在，请先创建。',
+      '8. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：[/path]',
+    ].join('\n')
+
+    /** 新对话提示词的固定头：读取清单与第一轮纪律由程序给出，配置卡里只读。 */
+    const HANDOFF_NEW_FIXED = [
+      '这是一个从上一个对话接续的新对话。请先读取下面这些文件，了解当前状态，再开始工作：',
+      '1. [/agents]',
+      '2. [/cwd]/AGENTS.md（若存在）',
+      '3. [/cwd]/README.md（若存在）',
+      '4. [/cwd]/MEMORY/MEMORY.md（若存在）',
+      '',
+      '交接文件（上一个对话的工作总结）：',
+      '[/path]',
+      '',
+      '你的会话标题将由系统命名为「[/title]」。',
+      '继承的工作模式：[/mode]（没有特别说明就与上一个对话保持一致）。',
+      '本轮（第一轮）只读，不要删除任何文件。等你确认交接内容无误、了解项目与交接状态后，最早在第二轮对话再删除交接文件；判断不删除更合适就保留并说明原因。',
+    ].join('\n')
+
+    /** 新对话可编辑结尾段的默认值。 */
+    const HANDOFF_NEW_BODY_DEFAULT = '读完后用两三句话概括你理解的当前状态和下一步，然后等我的指令。'
 
     function buildWritePrompt(filePath, origPreset, agentPreset, custom) {
-      if (typeof custom === 'string' && custom.trim()) {
-        return custom
-          .replace(/\{filePath\}/g, filePath)
-          .replace(/\{permission\}/g, origPreset || 'unknown')
-          .replace(/\{agentPreset\}/g, agentPreset || 'standard')
+      const values = {
+        path: filePath || '',
+        title: '',
+        mode: agentPreset || 'standard',
+        permission: origPreset || 'unknown',
+        cwd: '',
+        agents: '',
       }
-      return [
-        '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：',
-        filePath,
-        '',
-        '要求：',
-        '1. 正文用中文，Markdown 格式；第一行写成「# 工作交接：<本次对话的标题>」。',
-        '2. 至少包含：当前任务与目标、已完成的工作、修改过的文件（写完整绝对路径）、关键决策与原因、未完成事项与下一步、需要注意的约定或风险。',
-        '3. 额外注明：下一个对话应继承的工作模式（标准 / PTC 计划 / 创造等；没有特别指定就写「与当前对话一致」）、项目的工作目录（绝对路径）、GitHub 与 npm 上的发布状态、当前版本号。',
-        '4. 额外注明：执行 handoff 时的权限：' + (origPreset || 'unknown') + '（值只写预设名本身，不要加粗、引号或句号）。',
-        '5. 额外注明：工作模式：' + (agentPreset || 'standard') + '（值只写模式名本身，不要加粗、引号或句号）。',
-        '6. 只写确实发生在本次对话里的内容；不确定的标成「未确认」，不要编造。',
-        '7. 如果目标目录还不存在，请先创建。',
-        '8. 文件写完后，在你的回复最后单独一行输出：交接文件已生成：<完整路径>',
-      ].join('\n')
+      const text = typeof custom === 'string' ? custom.trim() : ''
+      // 旧版整段自定义：不再拼固定头，整段替换后直接发送。
+      if (text && isLegacyWholePrompt(text)) return applyHandoffVars(text, values)
+      const body = text || HANDOFF_OLD_BODY_DEFAULT
+      return fillFixedPrompt(HANDOFF_OLD_FIXED, values) + '\n\n' + applyHandoffVars(body, values)
     }
 
     function buildBootstrapPrompt(filePath, cwd, globalAgents, newTitle, agentPreset, custom) {
-      if (typeof custom === 'string' && custom.trim()) {
-        return custom
-          .replace(/\{filePath\}/g, filePath)
-          .replace(/\{cwd\}/g, cwd || '')
-          .replace(/\{globalAgents\}/g, globalAgents || '~/.dsh/AGENTS.md')
-          .replace(/\{title\}/g, newTitle || '')
-          .replace(/\{agentPreset\}/g, agentPreset || 'standard')
+      const cleanCwd = typeof cwd === 'string' ? cwd.replace(/[\\/]+$/, '') : ''
+      const values = {
+        path: filePath || '',
+        title: newTitle || '',
+        mode: agentPreset || 'standard',
+        permission: '',
+        cwd: cleanCwd,
+        agents: globalAgents || '~/.dsh/AGENTS.md',
       }
-      const lines = [
-        '这是一个从上一个对话接续的新对话。请先读取下面这些文件，了解当前状态，再开始工作：',
-        '1. ' + (globalAgents || '~/.dsh/AGENTS.md'),
-      ]
-      if (cwd) {
-        lines.push('2. ' + cwd.replace(/[\\/]+$/, '') + '/AGENTS.md（若存在）')
-        lines.push('3. ' + cwd.replace(/[\\/]+$/, '') + '/README.md（若存在）')
-        lines.push('4. ' + cwd.replace(/[\\/]+$/, '') + '/MEMORY/MEMORY.md（若存在）')
-      }
-      lines.push('')
-      lines.push('交接文件（上一个对话的工作总结）：')
-      lines.push(filePath)
-      lines.push('')
-      if (newTitle) lines.push('你的会话标题将由系统命名为「' + newTitle + '」。')
-      if (agentPreset) lines.push('继承的工作模式：' + agentPreset + '（没有特别说明就与上一个对话保持一致）。')
-      lines.push('本轮（第一轮）只读，不要删除任何文件。等你确认交接内容无误、了解项目与交接状态后，最早在第二轮对话再删除交接文件；判断不删除更合适就保留并说明原因。')
-      lines.push('')
-      lines.push('读完后用两三句话概括你理解的当前状态和下一步，然后等我的指令。')
-      return lines.join('\n')
+      const text = typeof custom === 'string' ? custom.trim() : ''
+      // 旧版整段自定义：不再拼固定头，整段替换后直接发送。
+      if (text && isLegacyWholePrompt(text)) return applyHandoffVars(text, values)
+      const body = text || HANDOFF_NEW_BODY_DEFAULT
+      const fixed = fillFixedPrompt(HANDOFF_NEW_FIXED, values, ['title', 'cwd'])
+      return fixed + '\n\n' + applyHandoffVars(body, values)
     }
 
     /**
@@ -2263,6 +2327,13 @@ window.__ModuleLoader__.load({
       bodyColor,
       buildBootstrapPrompt,
       buildWritePrompt,
+      HANDOFF_OLD_FIXED,
+      HANDOFF_OLD_BODY_DEFAULT,
+      HANDOFF_NEW_FIXED,
+      HANDOFF_NEW_BODY_DEFAULT,
+      HANDOFF_VARS,
+      applyHandoffVars,
+      isLegacyWholePrompt,
       agentPresetOfSnapshot,
       normalizePreset,
       handoffStepText,
@@ -2728,10 +2799,40 @@ window.__ModuleLoader__.load({
 
       const normalizePrompts = (payload) => {
         const clean = { ...payload }
-        if (clean.handoffOldPrompt === DEFAULT_OLD_PROMPT) clean.handoffOldPrompt = ''
-        if (clean.handoffNewPrompt === DEFAULT_NEW_PROMPT) clean.handoffNewPrompt = ''
+        if (clean.handoffOldPrompt === HANDOFF_OLD_BODY_DEFAULT) clean.handoffOldPrompt = ''
+        if (clean.handoffNewPrompt === HANDOFF_NEW_BODY_DEFAULT) clean.handoffNewPrompt = ''
         return clean
       }
+
+      // 提示词输入框左侧的变量清单（纯展示，不可点）。
+      const promptVars = (names) =>
+        h(
+          'div',
+          { className: '__cm-prompt-vars' },
+          h('span', { className: '__cm-setting-hint' }, '可用变量'),
+          ...names.map((name) =>
+            h(
+              'span',
+              { key: name, className: '__cm-prompt-var', title: (HANDOFF_VARS[name] || {}).desc || '' },
+              '[/' + name + ']',
+            ),
+          ),
+        )
+
+      // 旧版整段自定义仍按整段生效，这里给出提示与一键恢复分段编辑。
+      const legacyPromptNote = (key) =>
+        isLegacyWholePrompt(form[key])
+          ? h(
+              'div',
+              { className: '__cm-prompt-legacy' },
+              h('span', null, '检测到旧版整段自定义：仍按整段生效，固定头不会重复拼接。'),
+              h(
+                'button',
+                { type: 'button', className: '__cm-action-btn', onClick: () => update(key, '') },
+                '恢复分段编辑',
+              ),
+            )
+          : null
 
       const sourceToggle = (key, ok) =>
         h(
@@ -2898,39 +2999,61 @@ window.__ModuleLoader__.load({
         ),
         h(
           'div',
-          { className: '__cm-setting __cm-setting-block' },
+          { className: '__cm-setting __cm-setting-block __cm-prompt-block' },
           h(
             'div',
             { className: '__cm-setting-label' },
             h('span', null, '交接提示词'),
-            h('span', { className: '__cm-setting-hint' }, '旧对话生成交接文件 / 新对话引导读取；留空用默认模板'),
+            h('span', { className: '__cm-setting-hint' }, '固定头由程序给出、不可改；框内只改要求段；留空用默认。变量运行时替换。'),
           ),
           h(
             'div',
             { className: '__cm-setting-ctl __cm-prompt-col' },
             h(
               'div',
-              { className: '__cm-prompt-row' },
-              h('div', { className: '__cm-prompt-label' }, '旧对话：生成交接文件'),
-              h('textarea', {
-                className: '__cm-prompt',
-                rows: 5,
-                disabled: !form.handoffEnabled,
-                value: form.handoffOldPrompt || DEFAULT_OLD_PROMPT,
-                onChange: (event) => update('handoffOldPrompt', event.target.value),
-              }),
+              { className: '__cm-prompt-row __cm-prompt-two-col' },
+              h(
+                'div',
+                { className: '__cm-prompt-side' },
+                h('div', { className: '__cm-prompt-label' }, '旧对话：生成交接文件'),
+                promptVars(['path', 'permission', 'mode']),
+              ),
+              h(
+                'div',
+                { className: '__cm-prompt-main' },
+                h('pre', { className: '__cm-prompt-fixed' }, HANDOFF_OLD_FIXED),
+                h('textarea', {
+                  className: '__cm-prompt',
+                  rows: 9,
+                  disabled: !form.handoffEnabled,
+                  value: form.handoffOldPrompt || HANDOFF_OLD_BODY_DEFAULT,
+                  onChange: (event) => update('handoffOldPrompt', event.target.value),
+                }),
+                legacyPromptNote('handoffOldPrompt'),
+              ),
             ),
             h(
               'div',
-              { className: '__cm-prompt-row' },
-              h('div', { className: '__cm-prompt-label' }, '新对话：引导读取交接文件'),
-              h('textarea', {
-                className: '__cm-prompt',
-                rows: 5,
-                disabled: !form.handoffEnabled,
-                value: form.handoffNewPrompt || DEFAULT_NEW_PROMPT,
-                onChange: (event) => update('handoffNewPrompt', event.target.value),
-              }),
+              { className: '__cm-prompt-row __cm-prompt-two-col' },
+              h(
+                'div',
+                { className: '__cm-prompt-side' },
+                h('div', { className: '__cm-prompt-label' }, '新对话：引导读取交接文件'),
+                promptVars(['path', 'title', 'mode', 'cwd', 'agents']),
+              ),
+              h(
+                'div',
+                { className: '__cm-prompt-main' },
+                h('pre', { className: '__cm-prompt-fixed' }, HANDOFF_NEW_FIXED),
+                h('textarea', {
+                  className: '__cm-prompt',
+                  rows: 3,
+                  disabled: !form.handoffEnabled,
+                  value: form.handoffNewPrompt || HANDOFF_NEW_BODY_DEFAULT,
+                  onChange: (event) => update('handoffNewPrompt', event.target.value),
+                }),
+                legacyPromptNote('handoffNewPrompt'),
+              ),
             ),
           ),
         ),
@@ -2982,7 +3105,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         try {
-          console.info('[dsh-usage-bar] client bundle 0.5.9 loaded')
+          console.info('[dsh-usage-bar] client bundle 0.5.10 loaded')
         } catch {}
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
