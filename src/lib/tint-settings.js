@@ -47,6 +47,7 @@ export const TINT_DEFAULT = Object.freeze({
   showDisable: true,
   colorHint: true,
   handoffEnabled: true,
+  promptCustomEnabled: false,
   handoffOldAction: 'mark',
   handoffOldPrompt: '',
   handoffNewPrompt: '',
@@ -129,6 +130,10 @@ export function normalizeTintConfig(raw) {
     colorHint: typeof input.colorHint === 'boolean' ? input.colorHint : TINT_DEFAULT.colorHint,
     handoffEnabled:
       typeof input.handoffEnabled === 'boolean' ? input.handoffEnabled : TINT_DEFAULT.handoffEnabled,
+    promptCustomEnabled:
+      typeof input.promptCustomEnabled === 'boolean'
+        ? input.promptCustomEnabled
+        : TINT_DEFAULT.promptCustomEnabled,
     handoffOldAction:
       input.handoffOldAction === 'none' || input.handoffOldAction === 'archive' || input.handoffOldAction === 'mark'
         ? input.handoffOldAction
@@ -160,6 +165,7 @@ export function toPatch(config) {
     showDisable: normalized.showDisable,
     colorHint: normalized.colorHint,
     handoffEnabled: normalized.handoffEnabled,
+    promptCustomEnabled: normalized.promptCustomEnabled,
     handoffOldAction: normalized.handoffOldAction,
     handoffOldPrompt: normalized.handoffOldPrompt,
     handoffNewPrompt: normalized.handoffNewPrompt,
@@ -221,7 +227,7 @@ export function validatePatch(raw, base) {
   if (typeof input.showDisable !== 'boolean') {
     return { ok: false, error: 'showDisable 必须是布尔值' }
   }
-  for (const key of ['colorHint', 'handoffEnabled', 'sourceContext', 'sourceCostMeter']) {
+  for (const key of ['colorHint', 'handoffEnabled', 'promptCustomEnabled', 'sourceContext', 'sourceCostMeter']) {
     if (typeof input[key] !== 'boolean') return { ok: false, error: key + ' 必须是布尔值' }
   }
   if (
@@ -253,6 +259,7 @@ export function validatePatch(raw, base) {
       showDisable: input.showDisable,
       colorHint: input.colorHint,
       handoffEnabled: input.handoffEnabled,
+      promptCustomEnabled: input.promptCustomEnabled,
       handoffOldAction: input.handoffOldAction,
       handoffOldPrompt: input.handoffOldPrompt,
       handoffNewPrompt: input.handoffNewPrompt,

@@ -186,7 +186,7 @@ assert.ok(tint.window > 0, '上限应为正数')
 console.log('host ok: tint =', tint.warnColor, tint.dangerColor, '| window =', tint.window)
 
 // 配置归一化与补丁校验（host 与冒烟测试共用 src/lib/tint-settings.js）
-const { TINT_DEFAULT, POLL_MS_VALUES, normalizeTintConfig, validatePatch } = await import(
+const { TINT_DEFAULT, POLL_MS_VALUES, normalizeTintConfig, toPatch, validatePatch } = await import(
   '../src/lib/tint-settings.js'
 )
 assert.equal(TINT_DEFAULT.pollMs, 4000, '默认轮询 4 秒')
@@ -224,6 +224,9 @@ assert.equal(safe.tintSidebar, false)
 assert.equal(safe.showDisable, false)
 
 const base = normalizeTintConfig({})
+assert.equal(base.promptCustomEnabled, false, '自定义提示词开关默认关闭')
+assert.equal(normalizeTintConfig({ promptCustomEnabled: true }).promptCustomEnabled, true, '显式开启应保留')
+assert.equal(toPatch(base).promptCustomEnabled, false, 'toPatch 应带开关字段')
 const validPatch = {
   showBar: false,
   showTokens: 'tokens',
@@ -237,6 +240,7 @@ const validPatch = {
   showDisable: false,
   colorHint: true,
   handoffEnabled: true,
+  promptCustomEnabled: false,
   handoffOldAction: 'mark',
   handoffOldPrompt: '',
   handoffNewPrompt: '',
@@ -253,17 +257,22 @@ assert.equal(validatePatch({ ...validPatch, barLength: 100 }, base).ok, false, '
 assert.equal(validatePatch({ ...validPatch, barLength: 401 }, base).ok, false, 'barLength 过大拒绝')
 assert.equal(validatePatch({ ...validPatch, window: 1000000001 }, base).ok, false, 'window 超过 1000M 拒绝')
 assert.equal(validatePatch({}, base).ok, false, '缺字段的补丁应拒绝')
+assert.equal(
+  validatePatch({ ...validPatch, promptCustomEnabled: 'yes' }, base).ok,
+  false,
+  '自定义提示词开关必须是布尔值',
+)
 assert.equal(validatePatch(null, base).ok, false, '非对象补丁应拒绝')
 assert.equal(
   validatePatch(
-    { showBar: true, showTokens: 'none', pollMs: 4000, window: 5e8, warn: 60, danger: 80, green: 40, barLength: 180, tintSidebar: true, showDisable: true, colorHint: true, handoffEnabled: true, handoffOldAction: 'mark', handoffOldPrompt: '', handoffNewPrompt: '', sourceContext: true, sourceCostMeter: true },
+    { showBar: true, showTokens: 'none', pollMs: 4000, window: 5e8, warn: 60, danger: 80, green: 40, barLength: 180, tintSidebar: true, showDisable: true, colorHint: true, handoffEnabled: true, promptCustomEnabled: false, handoffOldAction: 'mark', handoffOldPrompt: '', handoffNewPrompt: '', sourceContext: true, sourceCostMeter: true },
     base,
   ).error,
   'showTokens 只能是 both / tokens / percent',
 )
 assert.equal(
   validatePatch(
-    { showBar: true, showTokens: 'both', pollMs: 1234, window: 5e8, warn: 60, danger: 80, green: 40, barLength: 180, tintSidebar: true, showDisable: true, colorHint: true, handoffEnabled: true, handoffOldAction: 'mark', handoffOldPrompt: '', handoffNewPrompt: '', sourceContext: true, sourceCostMeter: true },
+    { showBar: true, showTokens: 'both', pollMs: 1234, window: 5e8, warn: 60, danger: 80, green: 40, barLength: 180, tintSidebar: true, showDisable: true, colorHint: true, handoffEnabled: true, promptCustomEnabled: false, handoffOldAction: 'mark', handoffOldPrompt: '', handoffNewPrompt: '', sourceContext: true, sourceCostMeter: true },
     base,
   ).ok,
   false,
@@ -452,6 +461,8 @@ const write = helpers.buildWritePrompt('C:/tmp/h.md', 'danger-full-access', 'sta
 assert.ok(write.includes('执行 handoff 时的权限：danger-full-access'), '交接词应写明执行时的权限')
 assert.ok(write.includes('工作模式：standard'), '交接词应写明工作模式')
 assert.ok(!write.includes('undefined'), '交接词不应出现 undefined')
+const writeNull = helpers.buildWritePrompt('C:/tmp/h.md', 'danger-full-access', 'standard', null)
+assert.equal(writeNull, write, '开关关闭（null）应与默认要求段一致')
 // 交接提示词：固定头不可编辑、框内段可改，变量统一 [/name] 写法
 const fixedHead = '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：'
 assert.ok(write.startsWith(fixedHead + '\nC:/tmp/h.md'), '旧对话提示词第一行应是固定头，第二行是路径')

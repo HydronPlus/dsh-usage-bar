@@ -127,7 +127,7 @@ Two slash commands appear in the `/` menu: `/handoff` writes a handoff file, ope
 <details>
 <summary>Prompts sent to the old and new conversations</summary>
 
-The plugin sends these prompts as-is (Chinese). Lines outside the edit box are fixed and cannot be edited; only the body below the header is editable in settings. `[/name]` variables and angle-bracketed placeholders are replaced at runtime.
+The plugin sends these prompts as-is (Chinese). Lines outside the edit box are fixed and cannot be edited; only the body below the header is editable in settings — turn on the "Custom prompt" switch above the boxes first (experimental, off by default; while off the built-in body is used and the boxes are read-only). `[/name]` variables and angle-bracketed placeholders are replaced at runtime.
 
 Prompt to the old conversation:
 

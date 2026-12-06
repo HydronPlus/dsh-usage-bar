@@ -213,6 +213,9 @@ window.__ModuleLoader__.load({
 .__cm-prompt-fixed{margin:0;width:100%;box-sizing:border-box;background:#181818;border:1px solid #2e2e2e;border-radius:4px;color:#b9b9b9;font-size:12px;line-height:1.55;padding:8px 10px;white-space:pre-wrap;word-break:break-word;font-family:inherit}
 .__cm-prompt-legacy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:6px 8px;background:rgba(230,167,0,.1);border:1px solid rgba(230,167,0,.35);border-radius:4px;font-size:11px;color:#e6c06a}
 .__cm-prompt-legacy .__cm-action-btn{padding:2px 8px;font-size:11px}
+.__cm-prompt-custom-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px;padding-bottom:8px;border-bottom:1px dashed #2a2a2a}
+.__cm-prompt-badge{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;line-height:1.6;color:#6fb6ff;background:rgba(74,158,255,.14);border:1px solid rgba(74,158,255,.4);white-space:nowrap}
+.__cm-prompt-custom-hint{font-size:11px;color:#8a8a8a}
 .__cm-source{display:flex;align-items:center;gap:8px}
 .__cm-source-warn{color:#e6a700;font-size:11px}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
@@ -622,7 +625,7 @@ window.__ModuleLoader__.load({
             [
               {
                 type: 'text',
-                text: buildWritePrompt(filePath, origPreset, agentPreset, tintConfig.handoffOldPrompt),
+                text: buildWritePrompt(filePath, origPreset, agentPreset, tintConfig.promptCustomEnabled ? tintConfig.handoffOldPrompt : null),
               },
             ],
             'queue',
@@ -656,7 +659,7 @@ window.__ModuleLoader__.load({
                 globalPaths.globalAgents,
                 wanted,
                 agentPreset,
-                tintConfig.handoffNewPrompt,
+                tintConfig.promptCustomEnabled ? tintConfig.handoffNewPrompt : null,
               ),
               whenDraftExists: 'replace',
             })
@@ -687,7 +690,7 @@ window.__ModuleLoader__.load({
           globalPaths.globalAgents,
           wanted,
           agentPreset,
-          tintConfig.handoffNewPrompt,
+          tintConfig.promptCustomEnabled ? tintConfig.handoffNewPrompt : null,
         )
         await withBinding(ctx, newId, async (binding) => {
           await binding.session.prompt([{ type: 'text', text: bootstrap }], 'queue')
@@ -1903,6 +1906,7 @@ window.__ModuleLoader__.load({
       showDisable: true,
       colorHint: true,
       handoffEnabled: true,
+      promptCustomEnabled: false,
       handoffOldAction: 'mark',
       handoffOldPrompt: '',
       handoffNewPrompt: '',
@@ -2440,6 +2444,7 @@ window.__ModuleLoader__.load({
         barLength: Number(body && body.barLength) > 0 ? Number(body.barLength) : 180,
         colorHint: pick(body && body.colorHint, true),
         handoffEnabled: pick(body && body.handoffEnabled, true),
+        promptCustomEnabled: pick(body && body.promptCustomEnabled, false),
         handoffOldAction:
           body && (body.handoffOldAction === 'none' || body.handoffOldAction === 'archive' || body.handoffOldAction === 'mark')
             ? body.handoffOldAction
@@ -2820,6 +2825,7 @@ window.__ModuleLoader__.load({
         )
 
       // 旧版整段自定义仍按整段生效，这里给出提示与一键恢复分段编辑。
+      const promptsLocked = !form.handoffEnabled || !form.promptCustomEnabled
       const legacyPromptNote = (key) =>
         isLegacyWholePrompt(form[key])
           ? h(
@@ -2828,7 +2834,12 @@ window.__ModuleLoader__.load({
               h('span', null, '检测到旧版整段自定义：仍按整段生效，固定头不会重复拼接。'),
               h(
                 'button',
-                { type: 'button', className: '__cm-action-btn', onClick: () => update(key, '') },
+                {
+                  type: 'button',
+                  className: '__cm-action-btn',
+                  disabled: promptsLocked,
+                  onClick: () => update(key, ''),
+                },
                 '恢复分段编辑',
               ),
             )
@@ -3011,6 +3022,23 @@ window.__ModuleLoader__.load({
             { className: '__cm-setting-ctl __cm-prompt-col' },
             h(
               'div',
+              { className: '__cm-prompt-custom-row' },
+              h(Switch, {
+                checked: Boolean(form.promptCustomEnabled),
+                label: '自定义提示词',
+                onChange: (next) => update('promptCustomEnabled', next),
+              }),
+              h('span', { className: '__cm-prompt-badge' }, '实验性'),
+              h(
+                'span',
+                { className: '__cm-prompt-custom-hint' },
+                form.promptCustomEnabled
+                  ? '编辑内容会替换内置要求段，固定头不变。'
+                  : '已关闭：使用内置要求段；已保存的自定义内容保留但不生效。',
+              ),
+            ),
+            h(
+              'div',
               { className: '__cm-prompt-row __cm-prompt-two-col' },
               h(
                 'div',
@@ -3025,7 +3053,7 @@ window.__ModuleLoader__.load({
                 h('textarea', {
                   className: '__cm-prompt',
                   rows: 9,
-                  disabled: !form.handoffEnabled,
+                  disabled: promptsLocked,
                   value: form.handoffOldPrompt || HANDOFF_OLD_BODY_DEFAULT,
                   onChange: (event) => update('handoffOldPrompt', event.target.value),
                 }),
@@ -3048,7 +3076,7 @@ window.__ModuleLoader__.load({
                 h('textarea', {
                   className: '__cm-prompt',
                   rows: 3,
-                  disabled: !form.handoffEnabled,
+                  disabled: promptsLocked,
                   value: form.handoffNewPrompt || HANDOFF_NEW_BODY_DEFAULT,
                   onChange: (event) => update('handoffNewPrompt', event.target.value),
                 }),
@@ -3105,7 +3133,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         try {
-          console.info('[dsh-usage-bar] client bundle 0.5.10 loaded')
+          console.info('[dsh-usage-bar] client bundle 0.5.11 loaded')
         } catch {}
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
@@ -3193,6 +3221,7 @@ window.__ModuleLoader__.load({
               if (typeof body.showDisable === 'boolean') tintConfig.showDisable = body.showDisable
               if (typeof body.colorHint === 'boolean') tintConfig.colorHint = body.colorHint
               if (typeof body.handoffEnabled === 'boolean') tintConfig.handoffEnabled = body.handoffEnabled
+              if (typeof body.promptCustomEnabled === 'boolean') tintConfig.promptCustomEnabled = body.promptCustomEnabled
               if (body.handoffOldAction === 'none' || body.handoffOldAction === 'archive' || body.handoffOldAction === 'mark') {
                 tintConfig.handoffOldAction = body.handoffOldAction
               }
