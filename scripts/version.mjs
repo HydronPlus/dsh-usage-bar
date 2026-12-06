@@ -1,20 +1,20 @@
 #!/usr/bin/env node
-// 版本日志工具：生成 Versions/<分区>/<版本名称>/<A|B|R>-vX.Y.Z.md，或校验版本一致性，或打印可复制的日志正文。
+// 版本日志工具：生成 Version-logs/<分区>/<版本名称>/<A|B|R>-vX.Y.Z.md，或校验版本一致性，或打印可复制的日志正文。
 // 版本日志按工作区分区，与私有仓库 HydronPlus/Version-logs 的目录结构一致：
-//   Versions/Dev/Dsh-Plugin-Create/Projects/dsh-usage-bar/
+//   C:\Agents Workspace\Version-logs\Dev\Dsh-Plugin-Create\Projects\dsh-usage-bar\
 // 用法：
 //   node scripts/version.mjs new A 0.2.3    （A/B/R 是参数简称；目录用全称）
 //   node scripts/version.mjs log A 0.2.3    （不写文件，直接打印填好版本号的日志正文）
 //   node scripts/version.mjs check
-// 只读写 Versions/ 与读取 package.json，不执行 git、不发布。
+// 只读写 Version-logs 分区目录与读取 package.json，不执行 git、不发布。
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSIONS_ROOT = join(ROOT, 'Versions');
-/** 版本日志在私有仓库里的分区目录，与主仓库 Versions/ 下的相对路径一致。 */
+const VERSIONS_ROOT = process.env.DSH_VERSION_LOGS_ROOT || 'C:/Agents Workspace/Version-logs';
+/** 版本日志在私有仓库里的分区目录（跨项目共享，默认在 C:/Agents Workspace/Version-logs 下）。 */
 const PROJECT_SUBDIR =
   process.env.CM_VERSIONS_SUBDIR || join('Dev', 'Dsh-Plugin-Create', 'Projects', 'dsh-usage-bar');
 const VERSIONS_DIR = join(VERSIONS_ROOT, PROJECT_SUBDIR);
