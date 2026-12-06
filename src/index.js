@@ -24,7 +24,6 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 import { fetchBiliStats } from './lib/bili-stats.js'
-import { resolveVersionInfo } from './lib/version-info.js'
 import { TINT_DEFAULT, normalizeTintConfig, validatePatch } from './lib/tint-settings.js'
 import { fetchAllLedgerSessions, fetchLedgerSession, ledgerLastError } from './lib/ledger-stats.js'
 import { readPlanState, setPlanTier } from './lib/plan-mode-client.js'
@@ -37,7 +36,6 @@ export const name = 'context-meter'
 
 const ROUTE_PATH = '/context-meter/stats'
 /** 插件详情页「关于」用：版本号与发布档位（A/B/R）。 */
-const ABOUT_PATH = '/context-meter/about'
 /** 全局 AGENTS 的真实路径，交给浏览器端拼交接引导词，避免在 client 里写死用户名。 */
 const GLOBAL_AGENTS_FILE = join(homedir(), '.dsh', 'AGENTS.md')
 const HANDOFF_PATH = '/context-meter/handoff'
@@ -574,22 +572,6 @@ export function apply(ctx) {
   })
 
   ctx.inject(['webServer'], (webCtx) => {
-    webCtx.effect(
-      () =>
-        webCtx.webServer.register({
-          kind: 'exact',
-          path: ABOUT_PATH,
-          handler: async (req, res) => {
-            if (req.method !== 'GET') {
-              res.writeHead(405, { allow: 'GET' })
-              res.end()
-              return
-            }
-            json(res, 200, resolveVersionInfo(require('../package.json')))
-          },
-        }),
-      'context-meter: about route',
-    )
     webCtx.effect(
       () =>
         webCtx.webServer.register({

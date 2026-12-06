@@ -271,21 +271,6 @@ assert.equal(
 )
 console.log('host ok: tint 归一化与补丁校验')
 
-// ---------- 版本号与发布档位 ----------
-const { resolveVersionInfo } = await import('../src/lib/version-info.js')
-assert.equal(resolveVersionInfo({ version: '0.4.0' }).grade, 'B', '0.x.0 应推断为公测版')
-assert.equal(resolveVersionInfo({ version: '0.4.0' }).declared, false, '未标记时应是推断')
-assert.equal(resolveVersionInfo({ version: '1.2.0' }).grade, 'R', '1.x 应推断为正式版')
-assert.equal(resolveVersionInfo({ version: '0.0.3' }).grade, 'A', '0.0.x 应推断为内测版')
-const marked = resolveVersionInfo({ version: '0.4.0', dsh: { grade: 'A' } })
-assert.equal(marked.grade, 'A')
-assert.equal(marked.declared, true, 'dsh.grade 标记应视为确定档位')
-assert.equal(resolveVersionInfo({ version: 'nope' }).grade, null, '非法版本号不推断档位')
-const pkg = JSON.parse((await import('node:fs')).readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const own = resolveVersionInfo(pkg)
-assert.equal(own.declared, true, 'package.json 应显式标记 dsh.grade')
-assert.equal(own.version, pkg.version)
-console.log('host ok: version =', own.version, '| grade =', own.grade, '| declared =', own.declared)
 
 // 账本命中分支：从 cost-meter 账本里取一个真实会话 id，验证合并逻辑
 const { readFile } = await import('node:fs/promises')

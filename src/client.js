@@ -2262,7 +2262,6 @@ window.__ModuleLoader__.load({
     // ---------- 插件详情页：版本号 + 档位徽章 ----------
     /** 只在自己的详情页显示；subject 取法与同工作区的 dsh-plugin-guard 一致。 */
     const SELF_NAME = 'dsh-usage-bar'
-    const ABOUT_ROUTE = '/context-meter/about'
 
     function subjectName(subject) {
       if (!subject) return ''
@@ -2821,49 +2820,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /**
-     * 设置 → 插件 → dsh-usage-bar 详情页的版本徽章。
-     * 档位优先读 package.json 的 dsh.grade；未标记时按 Versioning.md 规则推断，
-     * 并显式加「（推断）」，避免把推断当成事实。
-     */
-    function VersionBadge() {
-      const [info, setInfo] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        fetch(ABOUT_ROUTE, { cache: 'no-store', headers: { accept: 'application/json' } })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((body) => {
-            if (alive && body && body.version) setInfo(body)
-          })
-          .catch(() => {})
-        return () => {
-          alive = false
-        }
-      }, [])
-      if (!info) return null
-      const text = info.grade
-        ? 'v' + info.version + ' · ' + info.grade + ' 版（' + info.gradeName + '）' + (info.declared ? '' : '（推断）')
-        : 'v' + info.version
-      const title =
-        info.grade && !info.declared
-          ? '档位未在 package.json 的 dsh.grade 标记，按 Versioning.md 命名规则推断'
-          : '当前插件版本与发布档位'
-      return h('span', { className: '__cm-ver', title }, text)
-    }
-
     return {
       derive: { subjectName },
       inject: ['slots'],
       apply(ctx) {
         runtimeCtx = ctx
-        // 插件详情页（设置 → 插件 → dsh-usage-bar）：头部显示版本与档位。
-        // 不是自己的详情页时返回 null，不占用其它插件的页面。
-        ctx.slots.inject('plugins.detail.actions', () =>
-          ctx.slots.register(
-            { name: 'plugins.detail.actions', id: 'context-meter-version', order: 0 },
-            (props) => (isSelfSubject(props?.subject) ? h(VersionBadge) : null),
-          ),
-        )
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
         ctx.slots.inject('plugins.detail.section', () =>
           ctx.slots.register(

@@ -41,8 +41,6 @@ Every source is a lower bound — `billion-context` only remembers sessions this
 
 The project was originally named ContextMeter; `dsh-usage-bar` is the public name.
 
-The plugin detail page in DSH settings (Settings → Plugins → dsh-usage-bar) shows the current version and release grade: A internal, B beta, R official. When the grade is inferred from the naming rules rather than declared in `package.json`, the badge is marked 「（推断）」.
-
 <img src="docs/assets/quickstart-actual.png" alt="Actual DSH header with the usage bar" width="100%">
 
 <sub>Actual screenshot from a running DSH session — the bar sits next to the billing entry.</sub>
