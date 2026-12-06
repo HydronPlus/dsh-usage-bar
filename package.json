@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage-bar",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "DSH plugin: a billed-input usage bar in the session header, sidebar session title tinting, and /handoff.",
   "type": "module",
   "main": "src/index.js",
@@ -48,6 +48,7 @@
   },
   "license": "MIT",
   "dsh": {
+    "grade": "A",
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

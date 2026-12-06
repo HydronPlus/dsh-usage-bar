@@ -3,5 +3,10 @@
   "danger": 80,
   "window": 500000000,
   "warnColor": "#e6a700",
-  "dangerColor": "#e5534b"
+  "dangerColor": "#e5534b",
+  "showBar": true,
+  "showTokens": "both",
+  "pollMs": 4000,
+  "tintSidebar": true,
+  "showDisable": true
 }

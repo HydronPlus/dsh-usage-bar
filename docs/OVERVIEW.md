@@ -17,11 +17,11 @@
 2. billion-context 的 `/__bili/stats`，可选，装了才用；
 3. 插件自采文件 `~/.dsh/storages/dsh-usage-bar/usage.json`，兜底，只统计启用后的新回合。
 
-阈值和颜色在项目根 `tint.json`（`warn` / `danger` / `window` / `warnColor` / `dangerColor`），改完 5 秒内生效，不用重启 DSH。
+阈值、窗口与显示开关可在插件详情页底部的「配置」卡里改（顶部进度条、token / 百分比、轮询间隔、`warn` / `danger`、侧栏着色、标记停用按钮），改动即时写进 `tint.json`、5 秒内生效；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。
 
 ## 使用
 
-安装并启用插件后无需配置。数值口径、侧栏颜色规则与交接命令的完整说明见 README。
+安装并启用后默认开箱可用；需要调整显示时，在插件详情页底部的「配置」卡里改。数值口径、侧栏颜色规则与交接命令的完整说明见 README。
 
 ## 更多
 

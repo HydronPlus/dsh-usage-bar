@@ -185,6 +185,91 @@ assert.match(tint.dangerColor, /^#[0-9a-f]{6}$/, 'dangerColor 应为 #rrggbb')
 assert.ok(tint.window > 0, '上限应为正数')
 console.log('host ok: tint =', tint.warnColor, tint.dangerColor, '| window =', tint.window)
 
+// 配置归一化与补丁校验（host 与冒烟测试共用 src/lib/tint-settings.js）
+const { TINT_DEFAULT, POLL_MS_VALUES, normalizeTintConfig, validatePatch } = await import(
+  '../src/lib/tint-settings.js'
+)
+assert.equal(TINT_DEFAULT.pollMs, 4000, '默认轮询 4 秒')
+assert.deepEqual([...POLL_MS_VALUES], [2000, 4000, 6000, 10000], '轮询候选值')
+
+const fixed = normalizeTintConfig({ window: 5e6, warn: 95, danger: 10, pollMs: 1234, showTokens: 'nope' })
+assert.equal(fixed.window, 500000000, '窗口低于 50M 回退默认')
+assert.equal(fixed.warn, 60, 'warn/danger 颠倒回退默认')
+assert.equal(fixed.danger, 80)
+assert.equal(fixed.pollMs, 4000, '非法轮询回退默认')
+assert.equal(fixed.showTokens, 'both', '非法显示模式回退默认')
+assert.equal(fixed.showBar, true)
+
+const safe = normalizeTintConfig({
+  window: 600000000,
+  warn: 50,
+  danger: 85,
+  showBar: false,
+  showTokens: 'percent',
+  tintSidebar: false,
+  showDisable: false,
+})
+assert.equal(safe.window, 600000000)
+assert.equal(safe.warn, 50)
+assert.equal(safe.danger, 85)
+assert.equal(safe.showBar, false)
+assert.equal(safe.showTokens, 'percent')
+assert.equal(safe.tintSidebar, false)
+assert.equal(safe.showDisable, false)
+
+const base = normalizeTintConfig({})
+assert.equal(
+  validatePatch(
+    {
+      showBar: false,
+      showTokens: 'tokens',
+      pollMs: 6000,
+      window: 1200000000,
+      warn: 50,
+      danger: 90,
+      tintSidebar: false,
+      showDisable: false,
+    },
+    base,
+  ).ok,
+  true,
+  '完整合法补丁应通过',
+)
+assert.equal(validatePatch({}, base).ok, false, '缺字段的补丁应拒绝')
+assert.equal(validatePatch(null, base).ok, false, '非对象补丁应拒绝')
+assert.equal(
+  validatePatch(
+    { showBar: true, showTokens: 'none', pollMs: 4000, window: 5e8, warn: 60, danger: 80, tintSidebar: true, showDisable: true },
+    base,
+  ).error,
+  'showTokens 只能是 both / tokens / percent',
+)
+assert.equal(
+  validatePatch(
+    { showBar: true, showTokens: 'both', pollMs: 1234, window: 5e8, warn: 60, danger: 80, tintSidebar: true, showDisable: true },
+    base,
+  ).ok,
+  false,
+  '非法轮询值应拒绝',
+)
+console.log('host ok: tint 归一化与补丁校验')
+
+// ---------- 版本号与发布档位 ----------
+const { resolveVersionInfo } = await import('../src/lib/version-info.js')
+assert.equal(resolveVersionInfo({ version: '0.4.0' }).grade, 'B', '0.x.0 应推断为公测版')
+assert.equal(resolveVersionInfo({ version: '0.4.0' }).declared, false, '未标记时应是推断')
+assert.equal(resolveVersionInfo({ version: '1.2.0' }).grade, 'R', '1.x 应推断为正式版')
+assert.equal(resolveVersionInfo({ version: '0.0.3' }).grade, 'A', '0.0.x 应推断为内测版')
+const marked = resolveVersionInfo({ version: '0.4.0', dsh: { grade: 'A' } })
+assert.equal(marked.grade, 'A')
+assert.equal(marked.declared, true, 'dsh.grade 标记应视为确定档位')
+assert.equal(resolveVersionInfo({ version: 'nope' }).grade, null, '非法版本号不推断档位')
+const pkg = JSON.parse((await import('node:fs')).readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+const own = resolveVersionInfo(pkg)
+assert.equal(own.declared, true, 'package.json 应显式标记 dsh.grade')
+assert.equal(own.version, pkg.version)
+console.log('host ok: version =', own.version, '| grade =', own.grade, '| declared =', own.declared)
+
 // 账本命中分支：从 cost-meter 账本里取一个真实会话 id，验证合并逻辑
 const { readFile } = await import('node:fs/promises')
 const { homedir } = await import('node:os')

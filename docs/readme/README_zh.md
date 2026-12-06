@@ -45,6 +45,8 @@
 
 本项目原名 ContextMeter，对外发布名 `dsh-usage-bar`。
 
+插件详情页（设置 → 插件 → dsh-usage-bar）会显示当前版本号和发布档位：A 内测版、B 公测版、R 正式版。档位不是写在 `package.json` 里而是按命名规则推断时，徽章会带「（推断）」标记，可以据此判断结果是否确定。
+
 ## 支持的语言
 
 - 简体中文（zh-CN）——界面文案
@@ -157,7 +159,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 累计输入 = 这个会话历次请求的输入 token 总和。数据来源：cost-meter 账本 `~/.dsh/storages/cost-meter/ledger.json`（把每天 `sessions[].input + cacheRead` 累加）覆盖全部历史会话，billion-context `/__bili/stats` 的 `inputTokens` 作补充，插件自采文件 `~/.dsh/storages/dsh-usage-bar/usage.json` 作最后兜底，三者取较大值。整份统计每 6 秒刷新一次，每行颜色每 2.5 秒对齐一次。
 
-阈值和颜色都在 `tint.json` 里（`warn` / `danger` / `window` / `warnColor` / `dangerColor`），改完 5 秒内生效，不用重启 DSH；`window` 同时决定顶部进度条的百分比与预警点。
+阈值、窗口与显示开关可以在插件详情页底部的「配置」卡里改：顶部进度条开关、显示 token / 仅百分比、轮询间隔、`window`、`warn` / `danger`、侧栏着色、标记停用按钮。改动会立即写进 `tint.json`，5 秒内生效，不用重启 DSH；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。`window` 同时决定顶部进度条的百分比与预警点。
 
 实现说明：侧栏没有可替换「标题」的槽位，所以插件在 `sidebar.session.row.leading` 挂了一个 `display:none` 的探针，沿 DOM 向上找到 class 含 `sessionRow` 的行容器，给行内所有叶子文本设内联 `color`（跳过相对时间）。**这是 DOM 层改动，宿主改版可能失效。** 如果颜色没出现，先看项目根的 `debug.log`。
 

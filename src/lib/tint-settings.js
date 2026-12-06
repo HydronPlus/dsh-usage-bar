@@ -1,0 +1,174 @@
+/**
+ * 「tint.json」的默认值与归一化规则。
+ *
+ * 宿主（src/index.js）读取配置、冒烟测试（tests/smoke.mjs）校验边界都共用这份
+ * 逻辑，避免两边各写一套，出现「测试说合法、宿主说非法」的分叉。
+ *
+ * 配置分两类：
+ * - 外观与行为开关（本文件负责）：进度条、token 显示、轮询、进度条窗口、阈值、
+ *   侧栏着色、标记停用按钮；这些都可以在插件详情页的「配置」卡里改。
+ * - 颜色（warnColor / dangerColor）：沿用 tint.json 手改的方式，配置卡不编辑，
+ *   这里只做兜底校验。
+ */
+
+/** 进度条窗口的可选值（token 数）。 */
+export const TINT_WINDOW_MIN = 50 * 1000 * 1000
+const TINT_WINDOW_MAX = 2000 * 1000 * 1000
+
+/** 阈值的合法区间（百分比）。 */
+export const TINT_WARN_MIN = 10
+const TINT_WARN_MAX = 95
+
+/** 轮询间隔的候选值（毫秒），与配置卡下拉项一一对应。 */
+export const POLL_MS_VALUES = Object.freeze([2000, 4000, 6000, 10000])
+
+/** 「tint.json」缺省值；字段缺失或非法时逐项回退到这里。 */
+export const TINT_DEFAULT = Object.freeze({
+  warn: 60,
+  danger: 80,
+  window: 500 * 1000 * 1000,
+  warnColor: '#e6a700',
+  dangerColor: '#e5534b',
+  showBar: true,
+  showTokens: 'both',
+  pollMs: 4000,
+  tintSidebar: true,
+  showDisable: true,
+})
+
+function isInt(value) {
+  return typeof value === 'number' && Number.isInteger(value)
+}
+
+function isPollMs(value) {
+  return POLL_MS_VALUES.includes(value)
+}
+
+function isColor(value) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+}
+
+/**
+ * 把任意来源的配置对象归一化成完整、合法的配置。
+ *
+ * - warn/danger 必须同时满足「整数、warn ≥ 10、warn ≤ 95、danger > warn、
+ *   danger ≤ 100」，否则一起回退默认（和旧 readTintConfig 的规则一致）。
+ * - window 必须落在 50M–2000M 的整数。
+ * - 颜色必须是 #rrggbb。
+ * - 四个开关必须是布尔；pollMs 必须是候选值之一；任何一项不合法单独回退，
+ *   不影响其它字段。
+ *
+ * @param {unknown} raw 读盘结果或请求体
+ * @returns {{ warn: number, danger: number, window: number, warnColor: string,
+ *   dangerColor: string, showBar: boolean, showTokens: boolean,
+ *   pollMs: number, tintSidebar: boolean, showDisable: boolean }}
+ */
+export function normalizeTintConfig(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {}
+
+  const warn = isInt(input.warn) ? input.warn : null
+  const danger = isInt(input.danger) ? input.danger : null
+  const thresholdsOk =
+    warn !== null &&
+    danger !== null &&
+    warn >= TINT_WARN_MIN &&
+    warn <= TINT_WARN_MAX &&
+    danger > warn &&
+    danger <= 100
+
+  return {
+    warn: thresholdsOk ? warn : TINT_DEFAULT.warn,
+    danger: thresholdsOk ? danger : TINT_DEFAULT.danger,
+    window:
+      isInt(input.window) && input.window >= TINT_WINDOW_MIN && input.window <= TINT_WINDOW_MAX
+        ? input.window
+        : TINT_DEFAULT.window,
+    warnColor: isColor(input.warnColor) ? input.warnColor : TINT_DEFAULT.warnColor,
+    dangerColor: isColor(input.dangerColor) ? input.dangerColor : TINT_DEFAULT.dangerColor,
+    showBar: typeof input.showBar === 'boolean' ? input.showBar : TINT_DEFAULT.showBar,
+    showTokens:
+      input.showTokens === 'both' || input.showTokens === 'tokens' || input.showTokens === 'percent'
+        ? input.showTokens
+        : TINT_DEFAULT.showTokens,
+    pollMs: isPollMs(input.pollMs) ? input.pollMs : TINT_DEFAULT.pollMs,
+    tintSidebar:
+      typeof input.tintSidebar === 'boolean' ? input.tintSidebar : TINT_DEFAULT.tintSidebar,
+    showDisable:
+      typeof input.showDisable === 'boolean' ? input.showDisable : TINT_DEFAULT.showDisable,
+  }
+}
+
+/** 只取配置卡能编辑的字段，写文件时保留颜色等其它字段。 */
+export function toPatch(config) {
+  const normalized = normalizeTintConfig(config)
+  return {
+    showBar: normalized.showBar,
+    showTokens: normalized.showTokens,
+    pollMs: normalized.pollMs,
+    window: normalized.window,
+    warn: normalized.warn,
+    danger: normalized.danger,
+    tintSidebar: normalized.tintSidebar,
+    showDisable: normalized.showDisable,
+  }
+}
+
+/**
+ * 校验配置卡提交的补丁（只允许 8 个可编辑字段），返回合并后的完整配置。
+ *
+ * 不做静默回退：配置卡是人在改，非法值应该报错让人看见，而不是悄悄改回默认。
+ * 返回 { ok: true, config } 或 { ok: false, error }。
+ *
+ * @param {unknown} raw 请求体
+ * @param {{ warn: number, danger: number, window: number, warnColor: string,
+ *   dangerColor: string, showBar: boolean, showTokens: boolean,
+ *   pollMs: number, tintSidebar: boolean, showDisable: boolean }} base 当前磁盘配置
+ */
+export function validatePatch(raw, base) {
+  const current = normalizeTintConfig(base)
+  if (!raw || typeof raw !== 'object') return { ok: false, error: '请求体必须是 JSON 对象' }
+  const input = raw
+
+  if (typeof input.showBar !== 'boolean') return { ok: false, error: 'showBar 必须是布尔值' }
+  if (input.showTokens !== 'both' && input.showTokens !== 'tokens' && input.showTokens !== 'percent') {
+    return { ok: false, error: 'showTokens 只能是 both / tokens / percent' }
+  }
+  if (!isPollMs(input.pollMs)) {
+    return { ok: false, error: `pollMs 只能是 ${POLL_MS_VALUES.join(' / ')}` }
+  }
+  if (
+    !isInt(input.window) ||
+    input.window < TINT_WINDOW_MIN ||
+    input.window > TINT_WINDOW_MAX
+  ) {
+    return { ok: false, error: 'window 必须是 50M–2000M 之间的整数 token 数' }
+  }
+  if (!isInt(input.warn) || input.warn < TINT_WARN_MIN || input.warn > TINT_WARN_MAX) {
+    return { ok: false, error: 'warn 必须是 10–95 之间的整数' }
+  }
+  if (!isInt(input.danger) || input.danger <= input.warn || input.danger > 100) {
+    return { ok: false, error: 'danger 必须是大于 warn、且不超过 100 的整数' }
+  }
+  if (typeof input.tintSidebar !== 'boolean') {
+    return { ok: false, error: 'tintSidebar 必须是布尔值' }
+  }
+  if (typeof input.showDisable !== 'boolean') {
+    return { ok: false, error: 'showDisable 必须是布尔值' }
+  }
+
+  return {
+    ok: true,
+    config: {
+      ...current,
+      showBar: input.showBar,
+      showTokens: input.showTokens,
+      pollMs: input.pollMs,
+      window: input.window,
+      warn: input.warn,
+      danger: input.danger,
+      tintSidebar: input.tintSidebar,
+      showDisable: input.showDisable,
+    },
+  }
+}
+

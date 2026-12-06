@@ -17,13 +17,15 @@
  */
 
 import { spawn } from 'node:child_process'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 import { fetchBiliStats } from './lib/bili-stats.js'
+import { resolveVersionInfo } from './lib/version-info.js'
+import { TINT_DEFAULT, normalizeTintConfig, validatePatch } from './lib/tint-settings.js'
 import { fetchAllLedgerSessions, fetchLedgerSession, ledgerLastError } from './lib/ledger-stats.js'
 import { readPlanState, setPlanTier } from './lib/plan-mode-client.js'
 import { fetchSessionContexts, findSessionFile } from './lib/session-context.js'
@@ -34,6 +36,8 @@ import { createUsageStore, toInputTokens } from './lib/usage-store.js'
 export const name = 'context-meter'
 
 const ROUTE_PATH = '/context-meter/stats'
+/** 插件详情页「关于」用：版本号与发布档位（A/B/R）。 */
+const ABOUT_PATH = '/context-meter/about'
 /** 全局 AGENTS 的真实路径，交给浏览器端拼交接引导词，避免在 client 里写死用户名。 */
 const GLOBAL_AGENTS_FILE = join(homedir(), '.dsh', 'AGENTS.md')
 const HANDOFF_PATH = '/context-meter/handoff'
@@ -105,14 +109,7 @@ export function bootLog(file = DEBUG_FILE) {
  */
 const TINT_PATH = '/context-meter/tint'
 const TINT_FILE = fileURLToPath(new URL('../tint.json', import.meta.url))
-const TINT_DEFAULT = {
-  warn: 60,
-  danger: 80,
-  window: 500000000,
-  warnColor: '#e6a700',
-  dangerColor: '#e5534b',
-}
-const COLOR_RE = /^#[0-9a-f]{6}$/i
+
 
 // 「标记停用」状态：只是给人看的标记，不碰会话内容。
 // 存成项目目录下的 disabled.json，重启 DSH 也不丢；
@@ -141,27 +138,19 @@ function writeDisabledIds(ids) {
 
 function readTintConfig() {
   try {
-    const raw = readFileSync(TINT_FILE, 'utf8')
-    const parsed = JSON.parse(raw)
-    const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback)
-    const pct = (value, fallback) => Math.min(100, Math.max(0, num(value, fallback)))
-    const color = (value, fallback) =>
-      typeof value === 'string' && COLOR_RE.test(value.trim()) ? value.trim().toLowerCase() : fallback
-    const warn = pct(parsed.warn, TINT_DEFAULT.warn)
-    const danger = pct(parsed.danger, TINT_DEFAULT.danger)
-    const validPct = warn < danger
-    const limit = num(parsed.window, TINT_DEFAULT.window)
-    return {
-      warn: validPct ? warn : TINT_DEFAULT.warn,
-      danger: validPct ? danger : TINT_DEFAULT.danger,
-      window: limit > 0 ? limit : TINT_DEFAULT.window,
-      warnColor: color(parsed.warnColor, TINT_DEFAULT.warnColor),
-      dangerColor: color(parsed.dangerColor, TINT_DEFAULT.dangerColor),
-      source: 'tint.json',
-    }
+    const parsed = JSON.parse(readFileSync(TINT_FILE, 'utf8'))
+    return { ...normalizeTintConfig(parsed), source: 'tint.json' }
   } catch {
-    return { ...TINT_DEFAULT, source: 'default' }
+    return { ...normalizeTintConfig(TINT_DEFAULT), source: 'default' }
   }
+}
+
+/** 写回配置卡改动的字段；颜色沿用 tint.json 现有值，不由配置卡编辑。 */
+function writeTintConfig(config) {
+  const { source, ...fields } = config
+  const tmp = TINT_FILE + '.tmp'
+  writeFileSync(tmp, JSON.stringify(fields, null, 2) + '\n', 'utf8')
+  renameSync(tmp, TINT_FILE)
 }
 
 /** 待浏览器端执行的交接请求：sessionId -> 请求数组（先进先出）。 */
@@ -541,6 +530,22 @@ export function apply(ctx) {
   })
 
   ctx.inject(['webServer'], (webCtx) => {
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: ABOUT_PATH,
+          handler: async (req, res) => {
+            if (req.method !== 'GET') {
+              res.writeHead(405, { allow: 'GET' })
+              res.end()
+              return
+            }
+            json(res, 200, resolveVersionInfo(require('../package.json')))
+          },
+        }),
+      'context-meter: about route',
+    )
     webCtx.effect(
       () =>
         webCtx.webServer.register({
@@ -1035,13 +1040,47 @@ export function apply(ctx) {
         webCtx.webServer.register({
           kind: 'exact',
           path: TINT_PATH,
-          handler: (req, res) => {
-            if (req.method !== 'GET') {
-              res.writeHead(405, { allow: 'GET' })
+          handler: async (req, res) => {
+            if (req.method === 'GET') {
+              json(res, 200, { ok: true, ...readTintConfig() })
+              return
+            }
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'GET, POST' })
               res.end()
               return
             }
-            json(res, 200, { ok: true, ...readTintConfig() })
+
+            let body = null
+            try {
+              const chunks = []
+              let size = 0
+              for await (const chunk of req) {
+                size += chunk.length
+                if (size > 16 * 1024) break
+                chunks.push(chunk)
+              }
+              body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+            } catch {
+              body = null
+            }
+            if (!body) {
+              json(res, 400, { ok: false, error: '请求体必须是 JSON 对象' })
+              return
+            }
+
+            const result = validatePatch(body, readTintConfig())
+            if (!result.ok) {
+              json(res, 400, { ok: false, error: result.error })
+              return
+            }
+            try {
+              writeTintConfig(result.config)
+            } catch (error) {
+              json(res, 500, { ok: false, error: '写入 tint.json 失败：' + error.message })
+              return
+            }
+            json(res, 200, { ok: true, ...result.config, source: 'tint.json' })
           },
         }),
       'context-meter: tint route',

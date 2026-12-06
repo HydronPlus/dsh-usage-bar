@@ -26,6 +26,9 @@ window.__ModuleLoader__.load({
     /** 配置拉不到时的兜底上限：500M（十进制，token 计数口径）。 */
     const DEFAULT_WINDOW = 500 * 1000 * 1000
     const POLL_MS = 4000
+
+    /** 刷新频率可选项（毫秒）。 */
+    const POLL_MS_VALUES = [2000, 4000, 6000, 10000]
     const ROUTE = '/context-meter/stats'
     const HANDOFF_ROUTE = '/context-meter/handoff'
     /** 交接：计划档位走 flash-presets 的 /api/plan-mode/state，由 host 端转发。 */
@@ -50,6 +53,9 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .__cm-host{display:inline-flex;align-items:center;min-width:0}
+.__cm-ver{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;
+  background:rgba(128,128,128,.12);font-size:12px;line-height:16px;color:inherit;opacity:.9;
+  white-space:nowrap;font-variant-numeric:tabular-nums}
 .__cm-pill{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-width:0;
   padding:3px 10px;border-radius:999px;background:rgba(128,128,128,.08);
   font-size:12px;line-height:16px;white-space:nowrap;cursor:default;
@@ -130,6 +136,23 @@ window.__ModuleLoader__.load({
 .__cm-hd-fillbar{position:absolute;inset:0;background:#e6a700}
 .__cm-hd-progress-done{background:#2ea043}
 .__cm-hd-progress-fail{background:#d9534f}
+.__cm-settings{margin-top:20px;padding:16px;background:#161616;border:1px solid #2a2a2a;border-radius:8px;display:flex;flex-direction:column;gap:4px}
+.__cm-settings-head{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.__cm-settings-title{font-size:14px;font-weight:600;color:#e8e8e8}
+.__cm-settings-sub{font-size:11px;color:#9a9a9a}
+.__cm-setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:7px 0;border-top:1px solid #222}
+.__cm-setting-label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#d8d8d8}
+.__cm-setting-hint{font-size:11px;color:#8a8a8a}
+.__cm-setting-ctl{display:flex;align-items:center;gap:8px;flex:none}
+.__cm-setting-ctl select,.__cm-setting-ctl input[type=number]{background:#1e1e1e;color:#e8e8e8;border:1px solid #3a3a3a;border-radius:4px;font-size:12px;padding:3px 6px}
+.__cm-setting-ctl input[type=number]{width:78px}
+.__cm-setting-ctl input[type=checkbox]{width:16px;height:16px;accent-color:#e6a700}
+.__cm-settings-foot{display:flex;align-items:center;gap:12px;margin-top:6px}
+.__cm-settings-save{background:#e6a700;color:#151515;border:0;border-radius:4px;font-size:12px;font-weight:600;padding:5px 14px;cursor:pointer}
+.__cm-settings-save:disabled{opacity:.5;cursor:default}
+.__cm-settings-status{font-size:11px;color:#9a9a9a}
+.__cm-settings-status.is-ok{color:#2ea043}
+.__cm-settings-status.is-bad{color:#d9534f}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
 `
 
@@ -1277,11 +1300,18 @@ window.__ModuleLoader__.load({
           }
         }
 
+        const schedule = () => {
+          window.clearTimeout(timer)
+          timer = window.setTimeout(async () => {
+            await load()
+            if (alive) schedule()
+          }, tintConfig.pollMs > 0 ? tintConfig.pollMs : POLL_MS)
+        }
         load()
-        timer = window.setInterval(load, POLL_MS)
+        schedule()
         return () => {
           alive = false
-          window.clearInterval(timer)
+          window.clearTimeout(timer)
         }
       }, [sessionId, refresh])
 
@@ -1428,6 +1458,8 @@ window.__ModuleLoader__.load({
           })
       }
 
+      if (!tintConfig.showBar) return null
+
       const data = state.data
       // 只有自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据时才提示。
       const migration = state.meta && state.meta.migration
@@ -1454,11 +1486,13 @@ window.__ModuleLoader__.load({
             { className: '__cm-pill __cm-idle', title: tip },
             h('span', { className: '__cm-label' }, '累计计费输入 Tokens'),
             h('span', { className: '__cm-track' }),
-            h(
-              'span',
-              { className: '__cm-num' },
-              '-- / ' + format(tintConfig.window > 0 ? tintConfig.window : DEFAULT_WINDOW),
-            ),
+            tintConfig.showTokens === 'both' || tintConfig.showTokens === 'tokens'
+              ? h(
+                  'span',
+                  { className: '__cm-num' },
+                  '-- / ' + format(tintConfig.window > 0 ? tintConfig.window : DEFAULT_WINDOW),
+                )
+              : null,
           ),
         )
       }
@@ -1536,9 +1570,15 @@ window.__ModuleLoader__.load({
               },
             ),
           ),
-          h('span', { className: '__cm-num', style: { color } }, format(input) + ' / ' + format(limit)),
-          h('span', { className: '__cm-sep', style: { color } }, '·'),
-          h('span', { className: '__cm-num', style: { color } }, pctRaw.toFixed(1) + '%'),
+          tintConfig.showTokens === 'both' || tintConfig.showTokens === 'tokens'
+            ? h('span', { className: '__cm-num', style: { color } }, format(input) + ' / ' + format(limit))
+            : null,
+          tintConfig.showTokens === 'both'
+            ? h('span', { className: '__cm-sep', style: { color } }, '·')
+            : null,
+          tintConfig.showTokens === 'both' || tintConfig.showTokens === 'percent'
+            ? h('span', { className: '__cm-num', style: { color } }, pctRaw.toFixed(1) + '%')
+            : null,
         ),
         h(HandoffDialog, { sessionId }),
         showWarn || Boolean(notice)
@@ -1686,6 +1726,11 @@ window.__ModuleLoader__.load({
       window: DEFAULT_WINDOW,
       warnColor: '#e6a700',
       dangerColor: '#e5534b',
+      showBar: true,
+      showTokens: 'both',
+      pollMs: POLL_MS,
+      tintSidebar: true,
+      showDisable: true,
     }
 
     /** 全量会话用量缓存：normalize 后的 id -> 会话摘要。 */
@@ -1901,6 +1946,10 @@ window.__ModuleLoader__.load({
       }
       target.removeAttribute('data-cm-off')
 
+      if (!tintConfig.tintSidebar) {
+        return { pct, hits: 0, cleared: true }
+      }
+
       if (!(pct >= tintConfig.warn)) {
         return { pct, hits: 0, cleared: true }
       }
@@ -2046,6 +2095,8 @@ window.__ModuleLoader__.load({
         })
       }, [])
 
+      if (!tintConfig.showDisable) return null
+
       if (!sid) return h('span', { ref, style: { display: 'none' }, 'aria-hidden': 'true' })
 
       const on = disabledSet.has(sid)
@@ -2110,10 +2161,260 @@ window.__ModuleLoader__.load({
     RowTint.derive = { sidOf, normId, paintRow }
     DisableToggle.derive = { sidOf, toggleDisabled, disabledSet }
 
+    // ---------- 插件详情页：版本号 + 档位徽章 ----------
+    /** 只在自己的详情页显示；subject 取法与同工作区的 dsh-plugin-guard 一致。 */
+    const SELF_NAME = 'dsh-usage-bar'
+    const ABOUT_ROUTE = '/context-meter/about'
+
+    function subjectName(subject) {
+      if (!subject) return ''
+      if (typeof subject === 'string') return subject
+      return (
+        subject.moduleName ||
+        subject.name ||
+        subject.packageName ||
+        subject.subject?.moduleName ||
+        subject.subject?.name ||
+        ''
+      )
+    }
+
+    function isSelfSubject(subject) {
+      const name = subjectName(subject)
+      return name === SELF_NAME || name.endsWith('/' + SELF_NAME)
+    }
+
+    /** 详情页配置卡：从 host 响应里取 8 项预设值，非法字段回退默认。 */
+    function pickTintSettings(body) {
+      const pick = (v, fallback) => (typeof v === 'boolean' ? v : fallback)
+      const poll = POLL_MS_VALUES.indexOf(Number(body && body.pollMs)) >= 0 ? Number(body.pollMs) : 4000
+      return {
+        showBar: pick(body && body.showBar, true),
+        showTokens: (body && body.showTokens) === 'tokens' || (body && body.showTokens) === 'percent'
+          ? body.showTokens
+          : 'both',
+        pollMs: poll,
+        tintSidebar: pick(body && body.tintSidebar, true),
+        showDisable: pick(body && body.showDisable, true),
+        window: Number(body && body.window) > 0 ? Number(body.window) : DEFAULT_WINDOW,
+        warn: clampPct(body && body.warn, 60),
+        danger: clampPct(body && body.danger, 80),
+      }
+    }
+
+    /**
+     * 设置 → 插件 → dsh-usage-bar 详情页下方的「配置」卡。
+     * 8 项设置直接写 host 的 tint.json，保存后约 5 秒内生效；不新增设置按钮。
+     */
+    function TintSettings() {
+      const [form, setForm] = React.useState(null)
+      const [initial, setInitial] = React.useState('')
+      const [saving, setSaving] = React.useState(false)
+      const [saved, setSaved] = React.useState('')
+      const [error, setError] = React.useState('')
+
+      React.useEffect(() => {
+        let alive = true
+        fetch(TINT_ROUTE, { cache: 'no-store', headers: { accept: 'application/json' } })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((body) => {
+            if (!alive || !body || !body.ok) return
+            const next = pickTintSettings(body)
+            setForm(next)
+            setInitial(JSON.stringify(next))
+          })
+          .catch(() => {
+            if (alive) setError('读取配置失败')
+          })
+        return () => {
+          alive = false
+        }
+      }, [])
+
+      if (!form) {
+        return h('div', { className: '__cm-settings' }, '读取配置…')
+      }
+
+      const update = (key, value) => {
+        setSaved('')
+        setForm((prev) => ({ ...prev, [key]: value }))
+      }
+
+      const dirty = JSON.stringify(form) !== initial
+
+      const row = (label, hint, control) =>
+        h(
+          'div',
+          { className: '__cm-setting' },
+          h(
+            'div',
+            { className: '__cm-setting-label' },
+            h('span', null, label),
+            hint ? h('span', { className: '__cm-setting-hint' }, hint) : null,
+          ),
+          h('div', { className: '__cm-setting-ctl' }, control),
+        )
+
+      const toggle = (key) =>
+        h('input', {
+          type: 'checkbox',
+          checked: Boolean(form[key]),
+          onChange: (event) => update(key, event.target.checked),
+        })
+
+      const number = (key, min, max, step) =>
+        h('input', {
+          type: 'number',
+          min,
+          max,
+          step,
+          value: form[key],
+          onChange: (event) => update(key, Number(event.target.value)),
+        })
+
+      const save = async () => {
+        setSaving(true)
+        setError('')
+        try {
+          const res = await fetch(TINT_ROUTE, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(form),
+          })
+          const body = await res.json().catch(() => null)
+          if (!res.ok || !body || body.ok === false) {
+            setError((body && body.error) || '保存失败（HTTP ' + res.status + '）')
+            return
+          }
+          const next = pickTintSettings(body)
+          setForm(next)
+          setInitial(JSON.stringify(next))
+          setSaved('已保存，约 5 秒内生效')
+        } catch (err) {
+          setError('保存失败：' + (err && err.message ? err.message : String(err)))
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      return h(
+        'div',
+        { className: '__cm-settings' },
+        h(
+          'div',
+          { className: '__cm-settings-head' },
+          h('div', { className: '__cm-settings-title' }, '配置'),
+          h(
+            'div',
+            { className: '__cm-settings-sub' },
+            '显示、刷新频率与告警阈值。保存后写入项目目录的 tint.json，约 5 秒内生效，不用重启 DSH。',
+          ),
+        ),
+        row('顶部进度条', '关闭后会话头部不再显示进度条', toggle('showBar')),
+        row(
+          '显示方式',
+          '',
+          h(
+            'select',
+            { value: form.showTokens, onChange: (event) => update('showTokens', event.target.value) },
+            h('option', { value: 'both' }, 'Token 与百分比'),
+            h('option', { value: 'tokens' }, '仅 Token'),
+            h('option', { value: 'percent' }, '仅百分比'),
+          ),
+        ),
+        row(
+          '刷新频率',
+          '',
+          h(
+            'select',
+            { value: form.pollMs, onChange: (event) => update('pollMs', Number(event.target.value)) },
+            ...POLL_MS_VALUES.map((ms) => h('option', { value: ms }, String(ms / 1000) + ' 秒')),
+          ),
+        ),
+        row(
+          '窗口容量',
+          'M tokens；只影响百分比展示',
+          h('input', {
+            type: 'number',
+            min: 50,
+            max: 2000,
+            step: 10,
+            value: Math.round((form.window / 1000000) * 10) / 10,
+            onChange: (event) => update('window', Math.round(Number(event.target.value) * 1000000)),
+          }),
+        ),
+        row('橙色预警', '占用达到该百分比时转为橙色', number('warn', 10, form.danger - 5, 1)),
+        row('红色预警', '占用达到该百分比时转为红色', number('danger', form.warn + 5, 100, 1)),
+        row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar')),
+        row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable')),
+        h(
+          'div',
+          { className: '__cm-settings-foot' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: '__cm-settings-save',
+              disabled: saving || !dirty,
+              onClick: save,
+            },
+            saving ? '保存中…' : dirty ? '保存' : '已是最新',
+          ),
+          saved ? h('span', { className: '__cm-settings-status is-ok' }, saved) : null,
+          error ? h('span', { className: '__cm-settings-status is-bad' }, error) : null,
+        ),
+      )
+    }
+
+    /**
+     * 设置 → 插件 → dsh-usage-bar 详情页的版本徽章。
+     * 档位优先读 package.json 的 dsh.grade；未标记时按 Versioning.md 规则推断，
+     * 并显式加「（推断）」，避免把推断当成事实。
+     */
+    function VersionBadge() {
+      const [info, setInfo] = React.useState(null)
+      React.useEffect(() => {
+        let alive = true
+        fetch(ABOUT_ROUTE, { cache: 'no-store', headers: { accept: 'application/json' } })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((body) => {
+            if (alive && body && body.version) setInfo(body)
+          })
+          .catch(() => {})
+        return () => {
+          alive = false
+        }
+      }, [])
+      if (!info) return null
+      const text = info.grade
+        ? 'v' + info.version + ' · ' + info.grade + ' 版（' + info.gradeName + '）' + (info.declared ? '' : '（推断）')
+        : 'v' + info.version
+      const title =
+        info.grade && !info.declared
+          ? '档位未在 package.json 的 dsh.grade 标记，按 Versioning.md 命名规则推断'
+          : '当前插件版本与发布档位'
+      return h('span', { className: '__cm-ver', title }, text)
+    }
+
     return {
       inject: ['slots'],
       apply(ctx) {
         runtimeCtx = ctx
+        // 插件详情页（设置 → 插件 → dsh-usage-bar）：头部显示版本与档位。
+        // 不是自己的详情页时返回 null，不占用其它插件的页面。
+        ctx.slots.inject('plugins.detail.actions', () =>
+          ctx.slots.register(
+            { name: 'plugins.detail.actions', id: 'context-meter-version', order: 0 },
+            (props) => (isSelfSubject(props?.subject) ? h(VersionBadge) : null),
+          ),
+        )
+        // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
+        ctx.slots.inject('plugins.detail.section', () =>
+          ctx.slots.register(
+            { name: 'plugins.detail.section', id: 'context-meter-settings', order: 10 },
+            (props) => (isSelfSubject(props?.subject) ? h(TintSettings) : null),
+          ),
+        )
         ctx.effect(() => {
           const el = document.createElement('style')
           el.setAttribute('data-context-meter', '')
@@ -2175,6 +2476,14 @@ window.__ModuleLoader__.load({
               if (!alive || !body || !body.ok) return
               if (Number.isFinite(Number(body.warn))) tintConfig.warn = Number(body.warn)
               if (Number.isFinite(Number(body.danger))) tintConfig.danger = Number(body.danger)
+              if (typeof body.showBar === 'boolean') tintConfig.showBar = body.showBar
+              if (body.showTokens === 'both' || body.showTokens === 'tokens' || body.showTokens === 'percent') {
+                tintConfig.showTokens = body.showTokens
+              }
+              if (POLL_MS_VALUES.indexOf(Number(body.pollMs)) >= 0) tintConfig.pollMs = Number(body.pollMs)
+              if (typeof body.tintSidebar === 'boolean') tintConfig.tintSidebar = body.tintSidebar
+              if (typeof body.showDisable === 'boolean') tintConfig.showDisable = body.showDisable
+              for (const fn of disabledListeners) fn()
               if (Number.isFinite(Number(body.window)) && Number(body.window) > 0) {
                 tintConfig.window = Number(body.window)
               }

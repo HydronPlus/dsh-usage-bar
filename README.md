@@ -41,6 +41,8 @@ Every source is a lower bound — `billion-context` only remembers sessions this
 
 The project was originally named ContextMeter; `dsh-usage-bar` is the public name.
 
+The plugin detail page in DSH settings (Settings → Plugins → dsh-usage-bar) shows the current version and release grade: A internal, B beta, R official. When the grade is inferred from the naming rules rather than declared in `package.json`, the badge is marked 「（推断）」.
+
 <img src="docs/assets/quickstart-actual.png" alt="Actual DSH header with the usage bar" width="100%">
 
 <sub>Actual screenshot from a running DSH session — the bar sits next to the billing entry.</sub>
@@ -104,9 +106,13 @@ dsh plugin --profile <profile> add dsh-usage-bar@latest
 
 ## Features
 
+### Configure in the plugin page
+
+Open **Plugins → dsh-usage-bar** and scroll to the **Configure** card at the bottom of the detail page. The card edits the header bar switch, token / percent display, poll interval, `window`, `warn` / `danger` thresholds, sidebar tinting and the disable button; changes are written to `tint.json` right away and take effect within 5 seconds. Colors (`warnColor` / `dangerColor`) stay hand-edited in `tint.json`.
+
 ### Session row tinting
 
-Session titles in the sidebar follow the same numbers: yellow from `warn`, red from `danger`, both measured against `window` in `tint.json`. The same file also accepts `warnColor` / `dangerColor`; all fields take effect within 5 seconds, without restarting DSH.
+Session titles in the sidebar follow the same numbers: yellow from `warn`, red from `danger`, both measured against `window` in `tint.json`. The same file also accepts `warnColor` / `dangerColor`; `window`, thresholds and the display switches can also be edited in the detail page's Configure card; all fields take effect within 5 seconds, without restarting DSH.
 
 ### Mark as disabled
 
