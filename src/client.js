@@ -2896,23 +2896,23 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         try {
-          console.info('[dsh-usage-bar] client bundle 0.5.6 loaded')
+          console.info('[dsh-usage-bar] client bundle 0.5.7 loaded')
         } catch {}
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
-        ctx.slots.inject('plugins.detail.section', function* () {
-          yield ctx.slots.register(
+        ctx.slots.inject('plugins.detail.section', () =>
+          ctx.slots.register(
             { name: 'plugins.detail.section', id: 'context-meter-settings', order: 10 },
             SettingsSection,
-          )
-        })
+          ),
+        )
         // 详情页标题右侧：检测到新版本时显示「有可用更新」。
-        ctx.slots.inject('plugins.detail.actions', function* () {
-          yield ctx.slots.register(
+        ctx.slots.inject('plugins.detail.actions', () =>
+          ctx.slots.register(
             { name: 'plugins.detail.actions', id: 'context-meter-update', order: 0 },
             UpdateBadge,
-          )
-        })
+          ),
+        )
         ctx.effect(() => {
           const el = document.createElement('style')
           el.setAttribute('data-context-meter', '')

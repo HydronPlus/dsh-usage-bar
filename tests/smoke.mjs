@@ -370,11 +370,9 @@ mod.apply({
   slots: {
     inject(name, cb) {
       const effect = cb()
-      // slots.inject 的回调既可以是普通函数（返回 disposer），也可以是 generator（yield 注册项）。
-      if (effect && typeof effect.next === 'function') {
-        let step = effect.next()
-        while (!step.done) step = effect.next(step.value)
-      }
+      // 真实 DSH 的 slots.inject 回调是「同步返回 disposer」的普通函数；
+      // 传 generator 时运行时不会展开，注册会静默丢失——这里直接报错防回归。
+      assert.equal(typeof effect, 'function', name + ' 的 slots.inject 回调必须返回 disposer')
     },
     register(config, component) {
       registrations.push({ config, component })
