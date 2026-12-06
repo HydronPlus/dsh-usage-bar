@@ -2193,10 +2193,14 @@ window.__ModuleLoader__.load({
     function subjectName(subject) {
       if (!subject) return ''
       if (typeof subject === 'string') return subject
+      // 插件详情页的 subject 是 { kind: 'bundle' | 'row', pkg: { name } }；
+      // item 详情页是 { kind: 'item', id }。先看 pkg.name，再退回旧的取法。
+      const pkg = subject.pkg || subject.subject?.pkg
       return (
+        (pkg && pkg.name) ||
         subject.moduleName ||
-        subject.name ||
         subject.packageName ||
+        subject.id ||
         subject.subject?.moduleName ||
         subject.subject?.name ||
         ''
@@ -2618,6 +2622,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      derive: { subjectName },
       inject: ['slots'],
       apply(ctx) {
         runtimeCtx = ctx

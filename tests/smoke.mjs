@@ -352,6 +352,14 @@ const mod = captured.factory((name) => {
 })
 assert.deepEqual(mod.inject, ['slots'])
 
+// 插件详情页 subject 识别：bundle / row 取 pkg.name，item 取 id，作用域名兼容。
+assert.equal(mod.derive.subjectName({ kind: 'bundle', pkg: { name: 'dsh-usage-bar' } }), 'dsh-usage-bar')
+assert.equal(mod.derive.subjectName({ kind: 'bundle', pkg: { name: '@scope/dsh-usage-bar' } }), '@scope/dsh-usage-bar')
+assert.equal(mod.derive.subjectName({ kind: 'row', pkg: { name: 'dsh-usage-bar' }, row: { rowId: 'context-meter' } }), 'dsh-usage-bar')
+assert.equal(mod.derive.subjectName({ kind: 'item', id: 'dsh-usage-bar' }), 'dsh-usage-bar')
+assert.equal(mod.derive.subjectName('dsh-usage-bar'), 'dsh-usage-bar')
+assert.equal(mod.derive.subjectName(null), '')
+
 let registrations = []
 mod.apply({
   effect(fn) {
