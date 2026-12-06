@@ -151,6 +151,8 @@ window.__ModuleLoader__.load({
 .__cm-settings-foot{display:flex;align-items:center;gap:12px;margin-top:6px}
 .__cm-settings-save{background:#e6a700;color:#151515;border:0;border-radius:4px;font-size:12px;font-weight:600;padding:5px 14px;cursor:pointer}
 .__cm-settings-save:disabled{opacity:.5;cursor:default}
+.__cm-settings-reset{background:rgba(229,83,75,.16);color:#e5534b;border:1px solid rgba(229,83,75,.4);border-radius:4px;font-size:12px;font-weight:600;padding:5px 14px;cursor:pointer}
+.__cm-settings-reset:disabled{opacity:.5;cursor:default}
 .__cm-settings-status{font-size:11px;color:#9a9a9a}
 .__cm-settings-status.is-ok{color:#2ea043}
 .__cm-settings-status.is-bad{color:#d9534f}
@@ -166,7 +168,7 @@ window.__ModuleLoader__.load({
 .__cm-setting-block{align-items:flex-start}
 .__cm-setting-block .__cm-setting-ctl{flex:1;min-width:0}
 .__cm-preview{position:relative;width:100%;min-width:0;height:152px;margin:2px 0 4px}
-.__cm-preview-track{display:flex;position:absolute;left:0;right:0;top:70px;height:14px;border-radius:3px;overflow:hidden}
+.__cm-preview-track{display:flex;position:absolute;left:0;right:0;top:70px;height:10px;border-radius:5px;overflow:hidden;background:rgba(128,128,128,.30);box-shadow:inset 0 0 0 1px rgba(128,128,128,.18)}
 .__cm-preview-seg{height:100%}
 .__cm-thumb{position:absolute;top:84px;transform:translateX(-50%);display:flex;flex-direction:column-reverse;align-items:center;gap:1px;width:64px}
 .__cm-thumb.is-up{top:0;height:70px;flex-direction:column;justify-content:flex-end}
@@ -919,6 +921,11 @@ window.__ModuleLoader__.load({
     }
 
     /** 轨道上的一段斜纹警示区：left/right 是百分比位置。 */
+    /** 预览条上的斜纹叠加层，与主进度条 zoneStyle 的纹理一致。 */
+    function stripeOverlay(color) {
+      return 'repeating-linear-gradient(45deg,' + hexToRgba(color, 0.55) + ' 0 3px,transparent 3px 7px)'
+    }
+
     function zoneStyle(left, right, color) {
       return {
         left: left + '%',
@@ -2353,13 +2360,13 @@ window.__ModuleLoader__.load({
               type: 'number',
               className: '__cm-thumb-input',
               min: 0,
-              max: total,
+              max: Math.round(total / 1000000),
               step: 1,
-              value: tokenValue(key),
+              value: Math.round((tokenValue(key) / 1000000) * 10) / 10,
               'aria-label': label + ' token 数',
               onChange: (event) => {
                 const v = Number(event.target.value)
-                if (Number.isFinite(v)) update(key, Math.round(clampRange((v / total) * 100, min, max)))
+                if (Number.isFinite(v)) update(key, Math.round(clampRange(((v * 1000000) / total) * 100, min, max)))
               },
             }),
             h('span', { className: '__cm-thumb-unit' }, 'M'),
@@ -2400,10 +2407,10 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: '__cm-preview-track' },
-          h('span', { className: '__cm-preview-seg', style: { width: green + '%', background: GREEN_COLOR } }),
-          h('span', { className: '__cm-preview-seg', style: { width: warn - green + '%', background: 'var(--dsw-alias-bg-layer-3, #3a3a3a)' } }),
-          h('span', { className: '__cm-preview-seg', style: { width: danger - warn + '%', background: form.warnColor || '#e6a700' } }),
-          h('span', { className: '__cm-preview-seg', style: { width: 100 - danger + '%', background: form.dangerColor || '#e5534b' } }),
+          h('span', { className: '__cm-preview-seg', style: { width: green + '%', background: GREEN_COLOR, backgroundImage: stripeOverlay(GREEN_COLOR) } }),
+          h('span', { className: '__cm-preview-seg', style: { width: warn - green + '%', background: 'rgba(128,128,128,.30)' } }),
+          h('span', { className: '__cm-preview-seg', style: { width: danger - warn + '%', background: form.warnColor || '#e6a700', backgroundImage: stripeOverlay(form.warnColor || '#e6a700') } }),
+          h('span', { className: '__cm-preview-seg', style: { width: 100 - danger + '%', background: form.dangerColor || '#e5534b', backgroundImage: stripeOverlay(form.dangerColor || '#e5534b') } }),
         ),
         thumb('green', '绿色起点'),
         thumb('warn', '预警点'),
@@ -2419,7 +2426,7 @@ window.__ModuleLoader__.load({
       const [form, setForm] = React.useState(null)
       const [initial, setInitial] = React.useState('')
       const [saving, setSaving] = React.useState(false)
-      const [saved, setSaved] = React.useState('')
+
       const [error, setError] = React.useState('')
 
       React.useEffect(() => {
@@ -2445,7 +2452,7 @@ window.__ModuleLoader__.load({
       }
 
       const update = (key, value) => {
-        setSaved('')
+
         setForm((prev) => ({ ...prev, [key]: value }))
       }
 
@@ -2481,14 +2488,16 @@ window.__ModuleLoader__.load({
           onChange: (event) => update(key, Number(event.target.value)),
         })
 
-      const save = async () => {
+      const reset = () => save(pickTintSettings({}))
+
+      const save = async (payload) => {
         setSaving(true)
         setError('')
         try {
           const res = await fetch(TINT_ROUTE, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(form),
+            body: JSON.stringify(payload || form),
           })
           const body = await res.json().catch(() => null)
           if (!res.ok || !body || body.ok === false) {
@@ -2498,7 +2507,7 @@ window.__ModuleLoader__.load({
           const next = pickTintSettings(body)
           setForm(next)
           setInitial(JSON.stringify(next))
-          setSaved('已保存，约 5 秒内生效')
+
         } catch (err) {
           setError('保存失败：' + (err && err.message ? err.message : String(err)))
         } finally {
@@ -2516,7 +2525,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: '__cm-settings-sub' },
-            '显示、刷新频率与告警阈值。保存后写入项目目录的 tint.json，约 5 秒内生效，不用重启 DSH。',
+            '显示、刷新频率与告警阈值。保存后写入项目目录的 tint.json，立即生效，不用重启 DSH。',
           ),
         ),
         row('顶部进度条', '关闭后会话头部不再显示进度条', toggle('showBar', '顶部进度条')),
@@ -2593,11 +2602,21 @@ window.__ModuleLoader__.load({
             {
               variant: 'primary',
               disabled: saving || !dirty,
-              onClick: save,
+              onClick: () => save(),
             },
             saving ? '保存中…' : dirty ? '保存' : '已是最新',
           ),
-          saved ? h('span', { className: '__cm-settings-status is-ok' }, saved) : null,
+
+          h(
+            Button,
+            {
+              variant: 'ghost',
+              className: '__cm-settings-reset',
+              disabled: saving,
+              onClick: reset,
+            },
+            '恢复默认设置',
+          ),
           error ? h('span', { className: '__cm-settings-status is-bad' }, error) : null,
         ),
       )
