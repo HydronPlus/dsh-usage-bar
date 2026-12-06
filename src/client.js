@@ -138,6 +138,7 @@ window.__ModuleLoader__.load({
 .__cm-hd-progress-done{background:#2ea043}
 .__cm-hd-progress-fail{background:#d9534f}
 .__cm-settings{margin-top:20px;padding:16px;background:#161616;border:1px solid #2a2a2a;border-radius:8px;display:flex;flex-direction:column;gap:4px}
+.__cm-settings-diagnostic{font-size:12px;color:#e6a700;padding:8px 0;border-top:1px solid #222}
 .__cm-settings-head{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
 .__cm-settings-title{font-size:14px;font-weight:600;color:#e8e8e8}
 .__cm-settings-sub{font-size:11px;color:#9a9a9a}
@@ -2566,8 +2567,13 @@ window.__ModuleLoader__.load({
       try {
         const subject = props && (props.subject || props)
         if (!subject || (subject.kind !== 'bundle' && subject.kind !== 'row')) return null
-        if (!isSelfSubject(subject)) return null
-        return h(TintSettings)
+        if (isSelfSubject(subject)) return h(TintSettings)
+        // 诊断行：仅当本插件详情页的 subject 没被识别时出现，用来暴露 subject 的实际形态。
+        return h(
+          'div',
+          { className: '__cm-settings-diagnostic' },
+          'dsh-usage-bar 配置区已挂载，subject=' + (subjectName(subject) || '(empty)'),
+        )
       } catch (err) {
         return h('div', { className: '__cm-settings' }, '配置加载失败：' + String(err))
       }
@@ -2889,6 +2895,9 @@ window.__ModuleLoader__.load({
       derive: { subjectName },
       inject: ['slots'],
       apply(ctx) {
+        try {
+          console.info('[dsh-usage-bar] client bundle 0.5.6 loaded')
+        } catch {}
         runtimeCtx = ctx
         // 插件详情页下方「配置」卡：显示、刷新频率与阈值，保存后写入 tint.json。
         ctx.slots.inject('plugins.detail.section', function* () {
