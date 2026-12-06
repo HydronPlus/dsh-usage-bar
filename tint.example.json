@@ -10,5 +10,12 @@
   "tintSidebar": true,
   "showDisable": true,
   "green": 40,
-  "barLength": 180
+  "barLength": 180,
+  "colorHint": true,
+  "handoffEnabled": true,
+  "handoffOldAction": "mark",
+  "handoffOldPrompt": "",
+  "handoffNewPrompt": "",
+  "sourceContext": true,
+  "sourceCostMeter": true
 }

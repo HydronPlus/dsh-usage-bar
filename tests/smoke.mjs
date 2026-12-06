@@ -235,8 +235,18 @@ const validPatch = {
   barLength: 260,
   tintSidebar: false,
   showDisable: false,
+  colorHint: true,
+  handoffEnabled: true,
+  handoffOldAction: 'mark',
+  handoffOldPrompt: '',
+  handoffNewPrompt: '',
+  sourceContext: true,
+  sourceCostMeter: true,
 }
 assert.equal(validatePatch(validPatch, base).ok, true, '完整合法补丁应通过')
+assert.equal(validatePatch({ ...validPatch, handoffOldAction: 'later' }, base).ok, false, '非法旧对话处理选项拒绝')
+assert.equal(validatePatch({ ...validPatch, handoffOldPrompt: 'x'.repeat(4001) }, base).ok, false, '超长交接提示词拒绝')
+assert.equal(validatePatch({ ...validPatch, sourceContext: 'yes' }, base).ok, false, '数据源开关必须是布尔值')
 assert.equal(validatePatch({ ...validPatch, green: 65 }, base).ok, false, 'green 超过上限拒绝')
 assert.equal(validatePatch({ ...validPatch, green: 58 }, base).ok, false, 'green 离 warn 太近拒绝')
 assert.equal(validatePatch({ ...validPatch, barLength: 100 }, base).ok, false, 'barLength 过小拒绝')
@@ -246,14 +256,14 @@ assert.equal(validatePatch({}, base).ok, false, '缺字段的补丁应拒绝')
 assert.equal(validatePatch(null, base).ok, false, '非对象补丁应拒绝')
 assert.equal(
   validatePatch(
-    { showBar: true, showTokens: 'none', pollMs: 4000, window: 5e8, warn: 60, danger: 80, tintSidebar: true, showDisable: true },
+    { showBar: true, showTokens: 'none', pollMs: 4000, window: 5e8, warn: 60, danger: 80, green: 40, barLength: 180, tintSidebar: true, showDisable: true, colorHint: true, handoffEnabled: true, handoffOldAction: 'mark', handoffOldPrompt: '', handoffNewPrompt: '', sourceContext: true, sourceCostMeter: true },
     base,
   ).error,
   'showTokens 只能是 both / tokens / percent',
 )
 assert.equal(
   validatePatch(
-    { showBar: true, showTokens: 'both', pollMs: 1234, window: 5e8, warn: 60, danger: 80, tintSidebar: true, showDisable: true },
+    { showBar: true, showTokens: 'both', pollMs: 1234, window: 5e8, warn: 60, danger: 80, green: 40, barLength: 180, tintSidebar: true, showDisable: true, colorHint: true, handoffEnabled: true, handoffOldAction: 'mark', handoffOldPrompt: '', handoffNewPrompt: '', sourceContext: true, sourceCostMeter: true },
     base,
   ).ok,
   false,

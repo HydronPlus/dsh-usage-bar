@@ -45,6 +45,13 @@ export const TINT_DEFAULT = Object.freeze({
   pollMs: 4000,
   tintSidebar: true,
   showDisable: true,
+  colorHint: true,
+  handoffEnabled: true,
+  handoffOldAction: 'mark',
+  handoffOldPrompt: '',
+  handoffNewPrompt: '',
+  sourceContext: true,
+  sourceCostMeter: true,
 })
 
 function isInt(value) {
@@ -119,6 +126,21 @@ export function normalizeTintConfig(raw) {
       typeof input.tintSidebar === 'boolean' ? input.tintSidebar : TINT_DEFAULT.tintSidebar,
     showDisable:
       typeof input.showDisable === 'boolean' ? input.showDisable : TINT_DEFAULT.showDisable,
+    colorHint: typeof input.colorHint === 'boolean' ? input.colorHint : TINT_DEFAULT.colorHint,
+    handoffEnabled:
+      typeof input.handoffEnabled === 'boolean' ? input.handoffEnabled : TINT_DEFAULT.handoffEnabled,
+    handoffOldAction:
+      input.handoffOldAction === 'none' || input.handoffOldAction === 'archive' || input.handoffOldAction === 'mark'
+        ? input.handoffOldAction
+        : TINT_DEFAULT.handoffOldAction,
+    handoffOldPrompt:
+      typeof input.handoffOldPrompt === 'string' ? input.handoffOldPrompt.slice(0, 4000) : TINT_DEFAULT.handoffOldPrompt,
+    handoffNewPrompt:
+      typeof input.handoffNewPrompt === 'string' ? input.handoffNewPrompt.slice(0, 4000) : TINT_DEFAULT.handoffNewPrompt,
+    sourceContext:
+      typeof input.sourceContext === 'boolean' ? input.sourceContext : TINT_DEFAULT.sourceContext,
+    sourceCostMeter:
+      typeof input.sourceCostMeter === 'boolean' ? input.sourceCostMeter : TINT_DEFAULT.sourceCostMeter,
   }
 }
 
@@ -136,6 +158,13 @@ export function toPatch(config) {
     barLength: normalized.barLength,
     tintSidebar: normalized.tintSidebar,
     showDisable: normalized.showDisable,
+    colorHint: normalized.colorHint,
+    handoffEnabled: normalized.handoffEnabled,
+    handoffOldAction: normalized.handoffOldAction,
+    handoffOldPrompt: normalized.handoffOldPrompt,
+    handoffNewPrompt: normalized.handoffNewPrompt,
+    sourceContext: normalized.sourceContext,
+    sourceCostMeter: normalized.sourceCostMeter,
   }
 }
 
@@ -192,6 +221,21 @@ export function validatePatch(raw, base) {
   if (typeof input.showDisable !== 'boolean') {
     return { ok: false, error: 'showDisable 必须是布尔值' }
   }
+  for (const key of ['colorHint', 'handoffEnabled', 'sourceContext', 'sourceCostMeter']) {
+    if (typeof input[key] !== 'boolean') return { ok: false, error: key + ' 必须是布尔值' }
+  }
+  if (
+    input.handoffOldAction !== 'none' &&
+    input.handoffOldAction !== 'mark' &&
+    input.handoffOldAction !== 'archive'
+  ) {
+    return { ok: false, error: 'handoffOldAction 只能是 none / mark / archive' }
+  }
+  for (const key of ['handoffOldPrompt', 'handoffNewPrompt']) {
+    if (typeof input[key] !== 'string' || input[key].length > 4000) {
+      return { ok: false, error: key + ' 必须是 4000 字以内的字符串' }
+    }
+  }
 
   return {
     ok: true,
@@ -207,6 +251,13 @@ export function validatePatch(raw, base) {
       barLength: input.barLength,
       tintSidebar: input.tintSidebar,
       showDisable: input.showDisable,
+      colorHint: input.colorHint,
+      handoffEnabled: input.handoffEnabled,
+      handoffOldAction: input.handoffOldAction,
+      handoffOldPrompt: input.handoffOldPrompt,
+      handoffNewPrompt: input.handoffNewPrompt,
+      sourceContext: input.sourceContext,
+      sourceCostMeter: input.sourceCostMeter,
     },
   }
 }

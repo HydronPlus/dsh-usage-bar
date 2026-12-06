@@ -178,6 +178,16 @@ window.__ModuleLoader__.load({
 .__cm-thumb-box{display:flex;align-items:center;gap:2px}
 .__cm-thumb-input{width:52px;font-size:11px;padding:1px 2px;text-align:center;background:var(--dsw-alias-bg-layer-2,#1e1e1e);color:var(--dsw-alias-label-primary,#e8e8e8);border:1px solid var(--dsw-alias-border-l4,#3a3a3a);border-radius:var(--dsw-radius-xs,4px)}
 .__cm-thumb-unit{font-size:10px;color:var(--dsw-alias-label-tertiary,#9a9a9a)}
+.__cm-setting.is-disabled{opacity:.5;pointer-events:none}
+.__cm-action-seg{display:flex;gap:6px;flex-wrap:wrap}
+.__cm-action-btn{background:rgba(255,255,255,.04);border:1px solid #333;color:#cfcfcf;border-radius:4px;font-size:12px;padding:5px 12px;cursor:pointer}
+.__cm-action-btn.is-on{background:rgba(230,167,0,.18);border-color:rgba(230,167,0,.55);color:#f0c05a}
+.__cm-action-btn.is-archive.is-on{background:rgba(229,83,75,.18);border-color:rgba(229,83,75,.55);color:#f08a84}
+.__cm-action-btn:disabled{opacity:.4;cursor:not-allowed}
+.__cm-prompt{width:100%;box-sizing:border-box;background:#101010;border:1px solid #333;border-radius:4px;color:#ddd;font-size:12px;padding:6px 8px;resize:vertical;margin-top:6px}
+.__cm-prompt:disabled{opacity:.5}
+.__cm-source{display:flex;align-items:center;gap:8px}
+.__cm-source-warn{color:#e6a700;font-size:11px}
 @media (max-width:1100px){.__cm-label{display:none}.__cm-warn-text{display:none}.__cm-banner-text{display:none}}
 `
 
@@ -428,7 +438,18 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function buildWritePrompt(filePath, origPreset, agentPreset) {
+    const DEFAULT_OLD_PROMPT =
+      '默认模板：要求生成交接 Markdown 文档，包含任务、已完成工作、改动文件、决策与原因、未完成事项、工作模式、项目路径、发布状态与版本号。'
+    const DEFAULT_NEW_PROMPT =
+      '默认模板：引导新对话先读取 AGENTS、README、MEMORY 和交接文件，概括状态后等待指令。'
+
+    function buildWritePrompt(filePath, origPreset, agentPreset, custom) {
+      if (typeof custom === 'string' && custom.trim()) {
+        return custom
+          .replace(/\{filePath\}/g, filePath)
+          .replace(/\{permission\}/g, origPreset || 'unknown')
+          .replace(/\{agentPreset\}/g, agentPreset || 'standard')
+      }
       return [
         '请把本次对话的工作交接内容写成一份 Markdown 文档，保存到这个绝对路径：',
         filePath,
@@ -445,7 +466,15 @@ window.__ModuleLoader__.load({
       ].join('\n')
     }
 
-    function buildBootstrapPrompt(filePath, cwd, globalAgents, newTitle, agentPreset) {
+    function buildBootstrapPrompt(filePath, cwd, globalAgents, newTitle, agentPreset, custom) {
+      if (typeof custom === 'string' && custom.trim()) {
+        return custom
+          .replace(/\{filePath\}/g, filePath)
+          .replace(/\{cwd\}/g, cwd || '')
+          .replace(/\{globalAgents\}/g, globalAgents || '~/.dsh/AGENTS.md')
+          .replace(/\{title\}/g, newTitle || '')
+          .replace(/\{agentPreset\}/g, agentPreset || 'standard')
+      }
       const lines = [
         '这是一个从上一个对话接续的新对话。请先读取下面这些文件，了解当前状态，再开始工作：',
         '1. ' + (globalAgents || '~/.dsh/AGENTS.md'),
@@ -508,7 +537,12 @@ window.__ModuleLoader__.load({
         step(1, HANDOFF_STEPS[0])
         await withBinding(ctx, sessionId, async (binding) => {
           await binding.session.prompt(
-            [{ type: 'text', text: buildWritePrompt(filePath, origPreset, agentPreset) }],
+            [
+              {
+                type: 'text',
+                text: buildWritePrompt(filePath, origPreset, agentPreset, tintConfig.handoffOldPrompt),
+              },
+            ],
             'queue',
           )
         })
@@ -534,7 +568,14 @@ window.__ModuleLoader__.load({
           // 退路：老方案，只把读取清单放进草稿，需要用户手动回车。
           try {
             ui.startSession(undefined, {
-              prompt: buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset),
+              prompt: buildBootstrapPrompt(
+                filePath,
+                cwd,
+                globalPaths.globalAgents,
+                wanted,
+                agentPreset,
+                tintConfig.handoffNewPrompt,
+              ),
               whenDraftExists: 'replace',
             })
           } catch {
@@ -558,7 +599,14 @@ window.__ModuleLoader__.load({
         await setPermissionPreset(newId, 'read-only', 6000)
 
         step(6, HANDOFF_STEPS[5])
-        const bootstrap = buildBootstrapPrompt(filePath, cwd, globalPaths.globalAgents, wanted, agentPreset)
+        const bootstrap = buildBootstrapPrompt(
+          filePath,
+          cwd,
+          globalPaths.globalAgents,
+          wanted,
+          agentPreset,
+          tintConfig.handoffNewPrompt,
+        )
         await withBinding(ctx, newId, async (binding) => {
           await binding.session.prompt([{ type: 'text', text: bootstrap }], 'queue')
         })
@@ -1489,8 +1537,6 @@ window.__ModuleLoader__.load({
           })
       }
 
-      if (!tintConfig.showBar) return null
-
       const data = state.data
       // 只有自采缺历史、并且 cost-meter / billion-context 都没有这个会话数据时才提示。
       const migration = state.meta && state.meta.migration
@@ -1516,10 +1562,12 @@ window.__ModuleLoader__.load({
             'span',
             { className: '__cm-pill __cm-idle', title: tip },
             h('span', { className: '__cm-label' }, '累计计费输入 Tokens'),
-            h('span', {
-              className: '__cm-track',
-              style: { width: (tintConfig.barLength || 180) + 'px' },
-            }),
+            tintConfig.showBar
+              ? h('span', {
+                  className: '__cm-track',
+                  style: { width: (tintConfig.barLength || 180) + 'px' },
+                })
+              : null,
             tintConfig.showTokens === 'both' || tintConfig.showTokens === 'tokens'
               ? h(
                   'span',
@@ -1540,7 +1588,7 @@ window.__ModuleLoader__.load({
       const input = Number(data.inputTokens) || 0
       const pctRaw = limit > 0 ? (input / limit) * 100 : 0
       const pct = Math.max(0, Math.min(100, pctRaw))
-      const color = bodyColor(pct)
+      const color = tintConfig.colorHint ? bodyColor(pct) : 'inherit'
       const ctx = Number(data.contextTokens) || 0
       const win = Number(data.contextWindow) || 0
       const ctxPct = win > 0 ? ((ctx / win) * 100).toFixed(0) : '--'
@@ -1573,7 +1621,8 @@ window.__ModuleLoader__.load({
           'span',
           { className: '__cm-pill', title: tip },
           h('span', { className: '__cm-label' }, '累计计费输入 Tokens'),
-          h(
+          tintConfig.showBar
+            ? h(
             'span',
             { className: '__cm-track', style: { width: (tintConfig.barLength || 180) + 'px' } },
             h(
@@ -1604,7 +1653,8 @@ window.__ModuleLoader__.load({
                 style: { width: pct + '%', backgroundColor: color },
               },
             ),
-          ),
+          )
+            : null,
           tintConfig.showTokens === 'both' || tintConfig.showTokens === 'tokens'
             ? h('span', { className: '__cm-num', style: { color } }, format(input) + ' / ' + format(limit))
             : null,
@@ -1983,6 +2033,10 @@ window.__ModuleLoader__.load({
       }
       target.removeAttribute('data-cm-off')
 
+      if (!tintConfig.colorHint) {
+        return { pct, hits: 0, cleared: true }
+      }
+
       if (!tintConfig.tintSidebar) {
         return { pct, hits: 0, cleared: true }
       }
@@ -2242,6 +2296,16 @@ window.__ModuleLoader__.load({
         green: clampPct(body && body.green, 40),
         danger: clampPct(body && body.danger, 80),
         barLength: Number(body && body.barLength) > 0 ? Number(body.barLength) : 180,
+        colorHint: pick(body && body.colorHint, true),
+        handoffEnabled: pick(body && body.handoffEnabled, true),
+        handoffOldAction:
+          body && (body.handoffOldAction === 'none' || body.handoffOldAction === 'archive' || body.handoffOldAction === 'mark')
+            ? body.handoffOldAction
+            : 'mark',
+        handoffOldPrompt: typeof (body && body.handoffOldPrompt) === 'string' ? body.handoffOldPrompt : '',
+        handoffNewPrompt: typeof (body && body.handoffNewPrompt) === 'string' ? body.handoffNewPrompt : '',
+        sourceContext: pick(body && body.sourceContext, true),
+        sourceCostMeter: pick(body && body.sourceCostMeter, true),
       }
     }
 
@@ -2257,6 +2321,7 @@ window.__ModuleLoader__.load({
      * 避免输入中途被 clamp 打断（例如从 50 改到 500，敲到 5 时不会跳回）。
      */
     function RangeSlider(props) {
+      const disabled = Boolean(props.disabled)
       const min = props.min
       const max = props.max
       const value = clampRange(props.value, min, max)
@@ -2269,13 +2334,14 @@ window.__ModuleLoader__.load({
       }
       return h(
         'div',
-        { className: '__cm-range' },
+        { className: '__cm-range' + (disabled ? ' is-disabled' : '') },
         h('input', {
           type: 'range',
           min,
           max,
           step: props.step,
           value,
+          disabled,
           'aria-label': props.label || '',
           style: { '--cm-fill': ((value - min) / (max - min) * 100) + '%' },
           onChange: (event) => props.onChange(Number(event.target.value)),
@@ -2286,6 +2352,7 @@ window.__ModuleLoader__.load({
           max,
           step: 1,
           value: draft,
+          disabled,
           onChange: (event) => setDraft(event.target.value),
           onBlur: commit,
           onKeyDown: (event) => {
@@ -2442,6 +2509,7 @@ window.__ModuleLoader__.load({
       const [form, setForm] = React.useState(null)
       const [initial, setInitial] = React.useState('')
       const [saving, setSaving] = React.useState(false)
+      const [available, setAvailable] = React.useState({ context: true, costMeter: true })
 
       const [error, setError] = React.useState('')
 
@@ -2454,6 +2522,7 @@ window.__ModuleLoader__.load({
             const next = pickTintSettings(body)
             setForm(next)
             setInitial(JSON.stringify(next))
+            setAvailable(body.available || { context: true, costMeter: true })
           })
           .catch(() => {
             if (alive) setError('读取配置失败')
@@ -2471,6 +2540,24 @@ window.__ModuleLoader__.load({
 
         setForm((prev) => ({ ...prev, [key]: value }))
       }
+
+      const userPicked = React.useRef(false)
+      const prevShowDisable = React.useRef(null)
+      React.useEffect(() => {
+        if (!form) return
+        const prev = prevShowDisable.current
+        prevShowDisable.current = form.showDisable
+        if (!form.showDisable && form.handoffOldAction === 'mark') {
+          setForm((p) => ({ ...p, handoffOldAction: 'none' }))
+        } else if (
+          form.showDisable &&
+          prev === false &&
+          !userPicked.current &&
+          form.handoffOldAction === 'none'
+        ) {
+          setForm((p) => ({ ...p, handoffOldAction: 'mark' }))
+        }
+      }, [form && form.showDisable])
 
       const dirty = JSON.stringify(form) !== initial
 
@@ -2503,6 +2590,39 @@ window.__ModuleLoader__.load({
           value: form[key],
           onChange: (event) => update(key, Number(event.target.value)),
         })
+
+      const actionButton = (value, label, disabled, extra) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            className:
+              '__cm-action-btn' +
+              (form.handoffOldAction === value ? ' is-on' : '') +
+              (extra ? ' ' + extra : ''),
+            disabled,
+            onClick: () => {
+              userPicked.current = true
+              update('handoffOldAction', value)
+            },
+          },
+          label,
+        )
+
+      const sourceToggle = (key, ok) =>
+        h(
+          'div',
+          { className: '__cm-source' },
+          h(Switch, {
+            checked: ok && Boolean(form[key]),
+            label: key,
+            disabled: !ok,
+            onChange: (next) => {
+              if (ok) update(key, next)
+            },
+          }),
+          ok ? null : h('span', { className: '__cm-source-warn' }, '未检测到此插件'),
+        )
 
       const reset = () => save(pickTintSettings({}))
 
@@ -2541,7 +2661,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: '__cm-settings-sub' },
-            '显示、刷新频率与告警阈值。保存后写入项目目录的 tint.json，立即生效，不用重启 DSH。',
+            '显示、刷新频率、告警阈值、交接与数据源。',
           ),
         ),
         row('顶部进度条', '关闭后会话头部不再显示进度条', toggle('showBar', '顶部进度条')),
@@ -2594,12 +2714,13 @@ window.__ModuleLoader__.load({
             max: 400,
             step: 10,
             unit: 'px',
+            disabled: !form.showBar,
             onChange: (v) => update('barLength', Math.round(v)),
           }),
         ),
         h(
           'div',
-          { className: '__cm-setting __cm-setting-block' },
+          { className: '__cm-setting __cm-setting-block' + (form.showBar ? '' : ' is-disabled') },
           h(
             'div',
             { className: '__cm-setting-label' },
@@ -2610,6 +2731,61 @@ window.__ModuleLoader__.load({
         ),
         row('侧栏标题着色', '按同一口径把会话标题由黄变红', toggle('tintSidebar', '侧栏标题着色')),
         row('标记停用按钮', '会话行尾「∅」按钮的显示开关', toggle('showDisable', '标记停用按钮')),
+        row('文字颜色提示', '关闭后黄/红区不改变文字与标题颜色', toggle('colorHint', '文字颜色提示')),
+        row('交接指令', '关闭后 /handoff 与交接文件命令不可用', toggle('handoffEnabled', '交接指令')),
+        h(
+          'div',
+          { className: '__cm-setting __cm-setting-block' },
+          h(
+            'div',
+            { className: '__cm-setting-label' },
+            h('span', null, '交接后旧对话'),
+            h('span', { className: '__cm-setting-hint' }, 'handoff 执行完后对旧对话的处理'),
+          ),
+          h(
+            'div',
+            { className: '__cm-action-seg' },
+            actionButton('none', '不处理', false),
+            actionButton('mark', '标记停用', !form.showDisable),
+            actionButton('archive', '归档会话', false, 'is-archive'),
+          ),
+        ),
+        h(
+          'div',
+          { className: '__cm-setting __cm-setting-block' },
+          h(
+            'div',
+            { className: '__cm-setting-label' },
+            h('span', null, '交接提示词'),
+            h('span', { className: '__cm-setting-hint' }, '旧对话生成交接文件 / 新对话引导读取；留空用默认模板'),
+          ),
+          h('textarea', {
+            className: '__cm-prompt',
+            rows: 3,
+            disabled: !form.handoffEnabled,
+            value: form.handoffOldPrompt,
+            placeholder: DEFAULT_OLD_PROMPT,
+            onChange: (event) => update('handoffOldPrompt', event.target.value),
+          }),
+          h('textarea', {
+            className: '__cm-prompt',
+            rows: 3,
+            disabled: !form.handoffEnabled,
+            value: form.handoffNewPrompt,
+            placeholder: DEFAULT_NEW_PROMPT,
+            onChange: (event) => update('handoffNewPrompt', event.target.value),
+          }),
+        ),
+        row(
+          '从 dsh-context 获取数据',
+          available.context ? '' : '未检测到 dsh-context 插件',
+          sourceToggle('sourceContext', available.context),
+        ),
+        row(
+          '从 dsh-cost-meter 获取数据',
+          available.costMeter ? '' : '未检测到 dsh-cost-meter 插件',
+          sourceToggle('sourceCostMeter', available.costMeter),
+        ),
         h(
           'div',
           { className: '__cm-settings-foot' },

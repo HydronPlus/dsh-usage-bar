@@ -108,7 +108,7 @@ dsh plugin --profile <profile> add dsh-usage-bar@latest
 
 ### Configure in the plugin page
 
-Open **Plugins → dsh-usage-bar** and scroll to the **Configure** card at the bottom of the detail page. The card edits the header bar switch, token / percent display, poll interval, bar length, `window` (up to 1000M, step 25M), the green / warn / danger thresholds (sliders, or a colour preview with draggable handles and live token / percent inputs), sidebar tinting and the disable button; changes are written to `tint.json` right away and take effect within 5 seconds. Colors (`warnColor` / `dangerColor`) stay hand-edited in `tint.json`.
+Open **Plugins → dsh-usage-bar** and scroll to the **Configure** card at the bottom of the detail page. The card edits the header bar switch, token / percent display, poll interval, bar length, `window` (up to 1000M, step 25M), the green / warn / danger thresholds (sliders, or a colour preview with draggable handles and live token / percent inputs), sidebar tinting and the disable button; changes are written to `tint.json` right away and take effect within 5 seconds. Colors (`warnColor` / `dangerColor`) stay hand-edited in `tint.json`. B-v0.5.0 adds a text colour hint switch, a handoff switch (with the old conversation's post-handoff action: do nothing / mark disabled / archive, plus editable old and new handoff prompts) and two data-source switches (`dsh-context`, `dsh-cost-meter`). Missing source plugins are detected automatically, shown as off and flagged in the card.
 
 ### Session row tinting
 

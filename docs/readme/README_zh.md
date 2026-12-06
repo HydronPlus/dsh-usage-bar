@@ -159,7 +159,7 @@ dsh plugin --profile <profile名> add dsh-usage-bar@latest
 
 累计输入 = 这个会话历次请求的输入 token 总和。数据来源：cost-meter 账本 `~/.dsh/storages/cost-meter/ledger.json`（把每天 `sessions[].input + cacheRead` 累加）覆盖全部历史会话，billion-context `/__bili/stats` 的 `inputTokens` 作补充，插件自采文件 `~/.dsh/storages/dsh-usage-bar/usage.json` 作最后兜底，三者取较大值。整份统计每 6 秒刷新一次，每行颜色每 2.5 秒对齐一次。
 
-阈值、窗口与显示开关可以在插件详情页底部的「配置」卡里改：顶部进度条开关、显示 token / 仅百分比、轮询间隔、进度条长度（120–400px）、`window`（上限 1000M，步进 25M）、绿 / 黄 / 红三个阈值（滑块，或彩色预览图上可拖拽的三角点，M token 与百分比输入框联动）、侧栏着色、标记停用按钮。改动会立即写进 `tint.json`，5 秒内生效，不用重启 DSH；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。`window` 同时决定顶部进度条的百分比与预警点。
+阈值、窗口与显示开关可以在插件详情页底部的「配置」卡里改：顶部进度条开关、显示 token / 仅百分比、轮询间隔、进度条长度（120–400px）、`window`（上限 1000M，步进 25M）、绿 / 黄 / 红三个阈值（滑块，或彩色预览图上可拖拽的三角点，M token 与百分比输入框联动）、侧栏着色、标记停用按钮。改动会立即写进 `tint.json`，5 秒内生效，不用重启 DSH；颜色（`warnColor` / `dangerColor`）仍在 `tint.json` 里手改。`window` 同时决定顶部进度条的百分比与预警点。B-v0.5.0 新增：文字颜色提示开关、交接指令开关（含交接后旧对话处理：不处理 / 标记停用 / 归档会话，以及旧对话、新对话两段可改的交接提示词）、两个数据源开关（`dsh-context`、`dsh-cost-meter`）；检测不到对应插件时开关自动关闭并标灰提示。
 
 实现说明：侧栏没有可替换「标题」的槽位，所以插件在 `sidebar.session.row.leading` 挂了一个 `display:none` 的探针，沿 DOM 向上找到 class 含 `sessionRow` 的行容器，给行内所有叶子文本设内联 `color`（跳过相对时间）。**这是 DOM 层改动，宿主改版可能失效。** 如果颜色没出现，先看项目根的 `debug.log`。
 

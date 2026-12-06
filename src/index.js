@@ -17,7 +17,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -109,6 +109,29 @@ export function bootLog(file = DEBUG_FILE) {
  */
 const TINT_PATH = '/context-meter/tint'
 const TINT_FILE = fileURLToPath(new URL('../tint.json', import.meta.url))
+const PROFILE_DIR = join(homedir(), '.dsh', 'profiles', 'desktop')
+
+/** 检测桌面 profile 是否装了两个数据源插件。 */
+function detectSources() {
+  const has = (pkg) => {
+    try {
+      return existsSync(join(PROFILE_DIR, 'node_modules', pkg, 'package.json'))
+    } catch {
+      return false
+    }
+  }
+  return { context: has('dsh-context'), costMeter: has('dsh-cost-meter') }
+}
+
+/** 检测不到的来源强制关闭，避免配置卡显示可开启但实际无数据。 */
+function applySourceAvailability(config) {
+  const available = detectSources()
+  return {
+    ...config,
+    sourceContext: available.context ? config.sourceContext : false,
+    sourceCostMeter: available.costMeter ? config.sourceCostMeter : false,
+  }
+}
 
 
 // 「标记停用」状态：只是给人看的标记，不碰会话内容。
@@ -383,6 +406,9 @@ function logHandoff(step, detail) {
  * commands 服务会 await handler 的返回值，所以计划档位能在这里先写盘再返回。
  */
 async function enqueueHandoff(ctx, invocation, kind) {
+  if (readTintConfig().handoffEnabled === false) {
+    return { kind: 'error', text: '交接指令已在插件配置中关闭；开启「交接指令」后再试。' }
+  }
   const sessionId = String(invocation?.agent?.id || '')
   if (!sessionId) {
     return { kind: 'error', text: '拿不到当前会话 id，无法登记交接请求。' }
@@ -429,19 +455,37 @@ async function startHandoff(ctx, sessionId, kind) {
   const agentPreset = currentAgentPreset(ctx, session)
   let plan = { ok: false, reason: 'skipped' }
   let permission = { ok: false, reason: 'skipped' }
+  let oldAction = { ok: true, action: 'none' }
   if (kind === 'full') {
     plan = await setPlanTier(ctx, sessionId, 'off')
     permission = applyPermissionPreset(ctx, sessionId, 'danger-full-access')
-    try {
-      const ids = readDisabledIds()
-      ids[normId(sessionId)] = { at: Date.now(), by: 'handoff' }
-      writeDisabledIds(ids)
-    } catch {
-      // 标记失败不影响交接本身
+    const tint = readTintConfig()
+    const wanted = tint.showDisable === false ? 'none' : tint.handoffOldAction
+    if (wanted === 'mark') {
+      try {
+        const ids = readDisabledIds()
+        ids[normId(sessionId)] = { at: Date.now(), by: 'handoff' }
+        writeDisabledIds(ids)
+        oldAction = { ok: true, action: 'mark' }
+      } catch {
+        oldAction = { ok: false, action: 'mark', reason: '写入 disabled.json 失败' }
+      }
+    } else if (wanted === 'archive') {
+      const sessions = ctx.get('sessions')
+      try {
+        if (sessions && typeof sessions.archive === 'function') {
+          await sessions.archive(sessionId)
+          oldAction = { ok: true, action: 'archive' }
+        } else {
+          oldAction = { ok: false, action: 'archive', reason: '当前 DSH 版本没有可用的会话归档接口' }
+        }
+      } catch (error) {
+        oldAction = { ok: false, action: 'archive', reason: String((error && error.message) || error) }
+      }
     }
   }
-  logHandoff('start', { sessionId, kind, origPreset, agentPreset, plan, permission })
-  return { ok: true, kind, origPreset, agentPreset, plan, permission }
+  logHandoff('start', { sessionId, kind, origPreset, agentPreset, plan, permission, oldAction })
+  return { ok: true, kind, origPreset, agentPreset, plan, permission, oldAction }
 }
 
 export function apply(ctx) {
@@ -566,9 +610,12 @@ export function apply(ctx) {
               // 查询串异常时按「返回全部摘要」处理
             }
 
+            const tint = readTintConfig()
             const [ledger, stats] = await Promise.all([
-              wantId ? fetchLedgerSession(wantId).catch(() => null) : Promise.resolve(null),
-              fetchBiliStats().catch(() => null),
+              tint.sourceCostMeter && wantId
+                ? fetchLedgerSession(wantId).catch(() => null)
+                : Promise.resolve(null),
+              tint.sourceContext ? fetchBiliStats().catch(() => null) : Promise.resolve(null),
             ])
 
             const all =
@@ -585,7 +632,9 @@ export function apply(ctx) {
             // 否则老对话/新对话在 billion-context 里查不到，侧栏永远是 0%。
             let visible = all
             if (!wantId) {
-              const ledgerAll = await fetchAllLedgerSessions().catch(() => new Map())
+              const ledgerAll = tint.sourceCostMeter
+                ? await fetchAllLedgerSessions().catch(() => new Map())
+                : new Map()
               const merged = new Map()
               for (const item of all) merged.set(normId(item.id), item)
               for (const [id, entry] of ledgerAll) {
@@ -1042,7 +1091,7 @@ export function apply(ctx) {
           path: TINT_PATH,
           handler: async (req, res) => {
             if (req.method === 'GET') {
-              json(res, 200, { ok: true, ...readTintConfig() })
+              json(res, 200, { ok: true, ...applySourceAvailability(readTintConfig()), available: detectSources() })
               return
             }
             if (req.method !== 'POST') {
@@ -1074,13 +1123,14 @@ export function apply(ctx) {
               json(res, 400, { ok: false, error: result.error })
               return
             }
+            const config = applySourceAvailability(result.config)
             try {
-              writeTintConfig(result.config)
+              writeTintConfig(config)
             } catch (error) {
               json(res, 500, { ok: false, error: '写入 tint.json 失败：' + error.message })
               return
             }
-            json(res, 200, { ok: true, ...result.config, source: 'tint.json' })
+            json(res, 200, { ok: true, ...config, source: 'tint.json', available: detectSources() })
           },
         }),
       'context-meter: tint route',
