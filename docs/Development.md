@@ -82,6 +82,7 @@ sendDebug({ kind: 'tint', sid, title, used, window, pct, warn, danger, result })
 - **路由**：统一 `/context-meter/handoff-*`；新增路由要同步 `HANDOFF_ROUTES`（`bootLog` 用它记录启动清单）。
 - **DOM 选择器**：宿主 class 带 hash 后缀，一律用 `[class*="..."]` 匹配；找不到就降级，不要抛错。
 - **失败可见**：交接失败必须落到 `debug.log`（`reportHandoffFailure`）并在弹窗里显示原因，不允许静默吞掉。
+- **UI 一致性**：配置卡、徽章等界面优先用 DSH 原生组件（`@deepseek-ai/dsh-client-ui-primitives` 的 `Button` / `Switch` / `SegmentedControl` / `Input`），并在 `package.json` 的 `dsh.client.external` 声明；DSH 没有的控件（如 `Slider`）再手绘，颜色、间距、圆角沿用宿主主题变量，不自造外观。静态图/设计稿优先 HTML/CSS 绘制后导出 PNG/JPG，手绘放最后。规范见 `C:\Agents Workspace\Shared\Standards\UI-Design.md`。
 - **每次改完**：`node --check src/index.js`、`node --check src/client.js`、`node tests/smoke.mjs`、`node scripts/version.mjs check`、`npm pack --dry-run`，再重启 DSH 实测一次。
 
 ## 版本与发布约定
