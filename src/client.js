@@ -179,6 +179,9 @@ window.__ModuleLoader__.load({
 .__cm-thumb-input{width:52px;font-size:11px;padding:1px 2px;text-align:center;background:var(--dsw-alias-bg-layer-2,#1e1e1e);color:var(--dsw-alias-label-primary,#e8e8e8);border:1px solid var(--dsw-alias-border-l4,#3a3a3a);border-radius:var(--dsw-radius-xs,4px)}
 .__cm-thumb-unit{font-size:10px;color:var(--dsw-alias-label-tertiary,#9a9a9a)}
 .__cm-setting.is-disabled{opacity:.5;pointer-events:none}
+.__cm-update{display:flex;align-items:center;gap:8px}
+.__cm-update-err{font-size:12px;color:var(--dsw-alias-state-error-primary,#e5534b)}
+.__cm-settings-group{margin:16px 2px 2px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l4,rgba(255,255,255,.08));font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--dsw-alias-label-tertiary,#8a8f98)}
 .__cm-action-seg{display:flex;gap:6px;flex-wrap:wrap}
 .__cm-action-btn{background:rgba(255,255,255,.04);border:1px solid #333;color:#cfcfcf;border-radius:4px;font-size:12px;padding:5px 12px;cursor:pointer}
 .__cm-action-btn.is-on{background:rgba(230,167,0,.18);border-color:rgba(230,167,0,.55);color:#f0c05a}
@@ -1754,6 +1757,7 @@ window.__ModuleLoader__.load({
     const CONTEXTS_ROUTE = '/context-meter/contexts'
 
     const TINT_ROUTE = '/context-meter/tint'
+    const UPDATE_ROUTE = '/context-meter/update'
     const TINT_POLL_MS = 5000
 
     /** 「标记停用」状态：只是视觉标记，不碰会话内容。 */
@@ -2283,6 +2287,52 @@ window.__ModuleLoader__.load({
     function isSelfSubject(subject) {
       const name = subjectName(subject)
       return name === SELF_NAME || name.endsWith('/' + SELF_NAME)
+    }
+
+    /** 详情页标题右侧的「有可用更新」：挂载时查一次 npm 最新版，有更新才出现。 */
+    function UpdateBadge(props) {
+      const [state, setState] = React.useState({ ready: false, available: false, latest: '', busy: false, error: '' })
+      const subject = props && (props.subject || props)
+      const key = subjectName(subject)
+
+      React.useEffect(() => {
+        if (!key || !isSelfSubject(subject)) return undefined
+        let alive = true
+        fetch(UPDATE_ROUTE, { cache: 'no-store', headers: { accept: 'application/json' } })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((body) => {
+            if (!alive || !body || !body.ok) return
+            setState((prev) => ({ ...prev, ready: true, available: Boolean(body.available), latest: body.latest || '' }))
+          })
+          .catch(() => {})
+        return () => {
+          alive = false
+        }
+      }, [key])
+
+      if (!key || !isSelfSubject(subject) || !state.ready || !state.available) return null
+      const run = () => {
+        setState((prev) => ({ ...prev, busy: true, error: '' }))
+        fetch(UPDATE_ROUTE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ version: state.latest }),
+        })
+          .then(async (res) => {
+            const body = await res.json().catch(() => null)
+            if (!res.ok || !body || body.ok === false) throw new Error((body && body.error) || '更新失败')
+            setState((prev) => ({ ...prev, busy: false, ready: false, available: false }))
+          })
+          .catch((err) => {
+            setState((prev) => ({ ...prev, busy: false, error: String((err && err.message) || err) }))
+          })
+      }
+      return h(
+        'div',
+        { className: '__cm-update' },
+        h(Button, { variant: 'primary', disabled: state.busy, onClick: run }, state.busy ? '更新中…' : '有可用更新'),
+        state.error ? h('span', { className: '__cm-update-err' }, state.error) : null,
+      )
     }
 
     /** 详情页配置卡：从 host 响应里取 8 项预设值，非法字段回退默认。 */
@@ -2845,6 +2895,13 @@ window.__ModuleLoader__.load({
           yield ctx.slots.register(
             { name: 'plugins.detail.section', id: 'context-meter-settings', order: 10 },
             SettingsSection,
+          )
+        })
+        // 详情页标题右侧：检测到新版本时显示「有可用更新」。
+        ctx.slots.inject('plugins.detail.actions', function* () {
+          yield ctx.slots.register(
+            { name: 'plugins.detail.actions', id: 'context-meter-update', order: 0 },
+            UpdateBadge,
           )
         })
         ctx.effect(() => {

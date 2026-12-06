@@ -72,6 +72,7 @@ const BACKFILL_PATH = '/context-meter/backfill'
 const DEBUG_PATH = '/context-meter/debug'
 const DEBUG_FILE = fileURLToPath(new URL('../debug.log', import.meta.url))
 const require = createRequire(import.meta.url)
+const PKG_NAME = 'dsh-usage-bar'
 const PLUGIN_VERSION = (() => {
   try {
     return require('../package.json').version || ''
@@ -136,6 +137,7 @@ function applySourceAvailability(config) {
 // 存成项目目录下的 disabled.json，重启 DSH 也不丢；
 // 放在 host 端是为了让 /handoff 命令也能顺手把原对话标记为停用。
 const DISABLED_PATH = '/context-meter/disabled'
+const UPDATE_PATH = '/context-meter/update'
 const DISABLED_FILE = fileURLToPath(new URL('../disabled.json', import.meta.url))
 
 function readDisabledIds() {
@@ -1116,6 +1118,68 @@ export function apply(ctx) {
           },
         }),
       'context-meter: tint route',
+    )
+
+    // 详情页「有可用更新」：本地版本与 npm 最新版对比；点击后调用 plugin-manager 更新。
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: UPDATE_PATH,
+          handler: async (req, res) => {
+            let pm = null
+            try {
+              pm = ctx.get('pluginManager')
+            } catch {
+              pm = null
+            }
+            if (!pm || typeof pm.listVersions !== 'function') {
+              json(res, 503, { ok: false, error: 'plugin-manager 服务不可用' })
+              return
+            }
+            if (req.method === 'GET') {
+              try {
+                const versions = await pm.listVersions(PKG_NAME)
+                const latest = Array.isArray(versions) && versions.length ? String(versions[0].version || '') : ''
+                json(res, 200, { ok: true, current: PLUGIN_VERSION, latest, available: Boolean(latest && latest !== PLUGIN_VERSION) })
+              } catch (error) {
+                json(res, 502, { ok: false, error: '检查更新失败：' + (error && error.message ? error.message : String(error)) })
+              }
+              return
+            }
+            if (req.method !== 'POST') {
+              res.writeHead(405, { allow: 'GET, POST' })
+              res.end()
+              return
+            }
+            let body = null
+            try {
+              const chunks = []
+              let size = 0
+              for await (const chunk of req) {
+                size += chunk.length
+                if (size > 4 * 1024) break
+                chunks.push(chunk)
+              }
+              body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+            } catch {
+              body = null
+            }
+            try {
+              const versions = await pm.listVersions(PKG_NAME)
+              const version = body && body.version ? String(body.version) : Array.isArray(versions) && versions.length ? String(versions[0].version || '') : ''
+              if (!version) {
+                json(res, 409, { ok: false, error: '没有可安装的新版本' })
+                return
+              }
+              const result = await pm.updateBundle(PKG_NAME, version)
+              json(res, 200, { ok: true, version, result })
+            } catch (error) {
+              json(res, 500, { ok: false, error: '更新失败：' + (error && error.message ? error.message : String(error)) })
+            }
+          },
+        }),
+      'context-meter: update route',
     )
 
     // 「标记停用」的读写口。GET 拿全量标记，POST 切换单个会话。

@@ -388,6 +388,10 @@ assert.ok(sectionReg, '应注册插件详情页配置区槽位')
 assert.equal(sectionReg.config.id, 'context-meter-settings')
 assert.equal(typeof sectionReg.component, 'function')
 
+const updateReg = registrations.find((r) => r.config.name === 'plugins.detail.actions')
+assert.ok(updateReg, '应注册详情页「有可用更新」槽位')
+assert.equal(updateReg.config.id, 'context-meter-update')
+
 const headerReg = registrations.find((r) => r.config.name === 'conversation.session.header.actions')
 const sidebarReg = registrations.find((r) => r.config.name === 'sidebar.session.row.leading')
 const actionReg = registrations.find((r) => r.config.name === 'sidebar.workspaces.session.row.action')
