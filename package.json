@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage-bar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "DSH plugin: a billed-input usage bar in the session header, sidebar session title tinting, and /handoff.",
   "type": "module",
   "main": "src/index.js",
@@ -35,7 +35,7 @@
     "context-meter"
   ],
   "engines": {
-    "dsh": ">=0.2.0-rc.1 <0.3.0-0"
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
   "author": "HydronPlus",
   "repository": {

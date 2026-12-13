@@ -68,7 +68,7 @@ dsh plugin --profile <profile> add dsh-usage-bar@X.Y.Z
 dsh plugin --profile <profile> add dsh-usage-bar@X.Y.Z
 ```
 
-要求 DSH `>=0.2.0-rc.1`，安装后重启 DSH。
+要求 DSH `>=0.3.0-rc.1`，安装后重启 DSH。
 
 ### 已知限制
 

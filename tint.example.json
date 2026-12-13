@@ -9,7 +9,7 @@
   "pollMs": 4000,
   "tintSidebar": true,
   "showDisable": true,
-  "green": 40,
+  "green": 30,
   "barLength": 180,
   "colorHint": true,
   "handoffEnabled": true,

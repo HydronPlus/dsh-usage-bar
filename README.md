@@ -29,7 +29,7 @@
 
 It measures **cumulative billed input**: every input token this conversation has sent so far, including the system prompt, tool schemas and the full history that is re-sent on every turn. It is **not** the context-window occupancy.
 
-The bar and both numbers change colour by ratio: green up to 40%, white to 60%, yellow from the `warn` threshold, red from `danger` (defaults 60% / 80%). The track's yellow and red hatching zones follow the same `warn` / `danger` thresholds, and once the configured `window` is reached the bar stays full and red. The green band (0–40%) also shows green hatching on the part not yet covered by the fill, so the green zone reads as textured while the fill itself stays solid.
+The bar and both numbers change colour by ratio: green up to `green` (default 30%), white to `warn`, yellow from the `warn` threshold, red from `danger` (defaults 60% / 80%). The track's yellow and red hatching zones follow the same `warn` / `danger` thresholds, and once the configured `window` is reached the bar stays full and red. The green band (0–`green`) also shows green hatching on the part not yet covered by the fill, so the green zone reads as textured while the fill itself stays solid.
 
 | Metric | Source |
 | --- | --- |
@@ -57,7 +57,7 @@ The interface strings are currently Simplified Chinese only; this README and the
 
 <sub>Illustration only; the actual UI may differ.</sub>
 
-The header bar changes colour with the cumulative billed input ratio: green below 40%, white to 60%, yellow from `warn`, red from `danger`. The hatched warning zones move with the thresholds, and the green band shows green hatching on the part not yet covered by the fill.
+The header bar changes colour with the cumulative billed input ratio: green below `green` (default 30%), white to `warn`, yellow from `warn`, red from `danger`. The hatched warning zones move with the thresholds, and the green band shows green hatching on the part not yet covered by the fill.
 
 <img src="docs/assets/sidebar.png" alt="Sidebar session row with the ∅ disable button, in normal and disabled states" width="100%">
 
@@ -75,7 +75,7 @@ When an older conversation has no self-sampled history, the conversation area sh
 
 ### Requirements
 
-- DSH `>=0.2.0-rc.1` (see `engines.dsh` in `package.json`)
+- DSH `>=0.3.0-rc.1` (see `engines.dsh` in `package.json`)
 - The client bundle loads at startup, so **restart DSH after installing** — reloading the page is not enough
 
 ### Install

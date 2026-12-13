@@ -13,7 +13,7 @@
  *   window  计费上限，默认 500M；顶栏百分比、空态上限、预警点都用它
  *   warn    黄色起点，默认 60%
  *   danger  红色起点，默认 80%
- *   0–40% 绿、40%–warn 白；warn–danger 用 warnColor、danger 以上用 dangerColor
+ *   0–green 绿（默认 30%）、green–warn 白；warn–danger 用 warnColor、danger 以上用 dangerColor
  * 轨道上的黄、红斜纹警示区跟随 warn / danger 阈值移动。
  */
 window.__ModuleLoader__.load({
@@ -1025,7 +1025,7 @@ window.__ModuleLoader__.load({
       const d = Number.isFinite(danger) ? danger : 80
       const w = Number.isFinite(warn) ? warn : 60
       const green = Number(tintConfig.green)
-      const g = Number.isFinite(green) ? green : 40
+      const g = Number.isFinite(green) ? green : 30
       if (pct >= d) return tintConfig.dangerColor
       if (pct >= w) return tintConfig.warnColor
       if (pct >= g) return '#ffffff'
@@ -1664,7 +1664,7 @@ window.__ModuleLoader__.load({
       const limit = tintConfig.window > 0 ? tintConfig.window : DEFAULT_WINDOW
       const warnPct = clampPct(tintConfig.warn, 60)
       const dangerPct = clampPct(tintConfig.danger, 80)
-      const greenPct = clampPct(tintConfig.green, 40)
+      const greenPct = clampPct(tintConfig.green, 30)
       const warnTokens = (limit * warnPct) / 100
       const dangerTokens = (limit * dangerPct) / 100
       const input = Number(data.inputTokens) || 0
@@ -1891,7 +1891,7 @@ window.__ModuleLoader__.load({
     const tintConfig = {
       warn: 60,
       danger: 80,
-      green: 40,
+      green: 30,
       window: DEFAULT_WINDOW,
       barLength: 180,
       warnColor: '#e6a700',
@@ -2341,7 +2341,7 @@ window.__ModuleLoader__.load({
       handoffCountdown,
       handoffReserveHeight,
       handoffDialogTop,
-      greenZone: () => zoneStyle(0, Number(tintConfig.green) || 40, GREEN_COLOR),
+      greenZone: () => zoneStyle(0, Number(tintConfig.green) || 30, GREEN_COLOR),
       warnText: () => WARN_TEXT,
       backfillLabel: () => BACKFILL_LABEL,
       progressText,
@@ -2436,7 +2436,7 @@ window.__ModuleLoader__.load({
         showDisable: pick(body && body.showDisable, true),
         window: Number(body && body.window) > 0 ? Number(body.window) : DEFAULT_WINDOW,
         warn: clampPct(body && body.warn, 60),
-        green: clampPct(body && body.green, 40),
+        green: clampPct(body && body.green, 30),
         danger: clampPct(body && body.danger, 80),
         barLength: Number(body && body.barLength) > 0 ? Number(body.barLength) : 180,
         colorHint: pick(body && body.colorHint, true),

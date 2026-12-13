@@ -35,7 +35,7 @@ export const POLL_MS_VALUES = Object.freeze([2000, 4000, 6000, 10000])
 export const TINT_DEFAULT = Object.freeze({
   warn: 60,
   danger: 80,
-  green: 40,
+  green: 30,
   window: 500 * 1000 * 1000,
   barLength: 180,
   warnColor: '#e6a700',

@@ -77,13 +77,13 @@
 
 | 累计 / window（默认 500M） | 进度条本体与两个数字 |
 |---|---|
-| 0–40% | 绿 `#3fb950` |
-| 40–60% | 白 `#ffffff` |
+| 0–30% | 绿 `#3fb950` |
+| 30–60% | 白 `#ffffff` |
 | 60–80% | 黄 `warnColor`（默认 `#e6a700`） |
 | 80–100% | 红 `dangerColor`（默认 `#e5534b`） |
 | > 100% | 红，进度条按 100% 填满，数字显示真实值 |
 
-`warn` / `danger` / `window` / `warnColor` / `dangerColor` 都在 `tint.json`，改完 5 秒内生效。轨道为灰色 `rgba(128,128,128,.30)`，上面叠两段斜纹警示区：`warn`–`danger` 用警告色、`danger`–100% 用危险色（`repeating-linear-gradient(45deg, …)`），位置随阈值移动；绿色档（0–40%）的未覆盖部分也叠同角度、同节奏的绿色斜纹，填充条本身保持实心。
+`warn` / `danger` / `window` / `warnColor` / `dangerColor` 都在 `tint.json`，改完 5 秒内生效。轨道为灰色 `rgba(128,128,128,.30)`，上面叠两段斜纹警示区：`warn`–`danger` 用警告色、`danger`–100% 用危险色（`repeating-linear-gradient(45deg, …)`），位置随阈值移动；绿色档（0–`green`，默认 30%）的未覆盖部分也叠同角度、同节奏的绿色斜纹，填充条本身保持实心。
 
 悬停 tooltip 显示：累计 token 精确值、窗口占用与百分比、请求轮次、折叠块数、实际数据源；达到 `window` 的 80% / 100% 时追加 AGENTS 里对应的预警说明（默认 400M / 500M，文案里的数字随 `window` 自动换算）。
 
